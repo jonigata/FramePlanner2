@@ -120,8 +120,9 @@ for c in chars:
     vals=[v for v in vals if has_vert(dict(v,ch=c)) and abs(v['refRel'][0]-median[c][0])<=SANITY and abs(v['refRel'][1]-median[c][1])<=SANITY]
     if c in CENTER_X_CHARS:
         # 回転して描く線状の記号は、vert字形が横書き字形を回転しただけのフォントが多く、線形だとその偏り(点が低いと左寄り)まで学習して
-        # 未知フォントで列の外へ外挿することがある。x は傾き0(列内の典型位置)に固定する
-        ax,bx=statistics.median(v['refRel'][0] for v in vals),0.0
+        # 未知フォントで列の外へ外挿することがある。x は列の中央に固定する
+        # (典型位置=中央値は -0.05〜-0.07em 左寄りだが、字幅の狭いプロポーショナルフォントでは左にずれて見える)
+        ax,bx=0.0,0.0
     else:
         ax,bx=linfit([v['canRel'][0] for v in vals],[v['refRel'][0] for v in vals])
     ay,by=linfit([v['canRel'][1] for v in vals],[v['refRel'][1] for v in vals])
