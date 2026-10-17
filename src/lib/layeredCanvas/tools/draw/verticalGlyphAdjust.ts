@@ -6,6 +6,9 @@
 
 export type GlyphOffset = [number, number]; // [ax, ay] charSkip 単位、右・下が正
 
+// 全角幅の枠に対する字形の寄せ方
+export type GlyphAlign = "center" | "left" | "right";
+
 export type VerticalGlyphAdjust = {
   punctuation: GlyphOffset;        // 、。
   doubleQuoteOpen: GlyphOffset;    // “ (〝 を左右反転して描く)
@@ -957,11 +960,126 @@ export const verticalGlyphAdjustTable: Record<string, VerticalGlyphAdjust> = {
   },
 };
 
-export function getVerticalGlyphAdjust(fontFamily: string | null): VerticalGlyphAdjust {
+// テーブルに無いフォント用の推定係数(gen.py が出力)。
+// 文字ごとに [ax, bx, ay, by]: 縦書き字形のインク中心 = a + b * (横書き字形を回転・反転したときのインク中心)。
+// 座標は「田」のインク中心からの相対、全角幅単位
+export const verticalGlyphEstimator: Record<string, [number, number, number, number]> = {
+  "、": [0.279, -0.089, -0.328, 0.000],
+  "。": [0.271, -0.076, -0.240, -0.264],
+  "〝": [0.139, -0.367, 0.255, -0.024],
+  "〟": [-0.171, -0.290, -0.304, -0.081],
+  "ぁ": [0.106, 0.865, -0.090, 0.748],
+  "っ": [0.100, 0.317, -0.119, 0.910],
+  "ゃ": [0.098, 0.141, -0.084, 0.685],
+  "ァ": [0.106, 0.637, -0.051, 0.416],
+  "ッ": [0.113, 1.057, -0.108, 0.904],
+  "ョ": [0.120, 1.149, -0.110, 0.846],
+  "「": [0.124, 0.981, 0.170, 0.625],
+  "『": [0.118, 0.850, 0.131, 0.832],
+  "：": [-0.001, 0.035, 0.014, 0.181],
+  "；": [0.002, 0.042, 0.087, 0.273],
+  "」": [0.095, 0.844, 0.023, 0.763],
+  "』": [0.098, 0.868, 0.029, 0.765],
+  "（": [0.022, 0.200, 0.175, 0.609],
+  "【": [-0.010, -0.050, 0.139, 0.840],
+  "〔": [0.006, 0.066, 0.168, 0.669],
+  "＜": [0.101, 1.108, 0.012, 0.356],
+  "｛": [0.002, 0.054, 0.156, 0.749],
+  "）": [0.012, 0.118, -0.030, 0.660],
+  "】": [0.012, 0.125, -0.020, 0.658],
+  "〕": [0.024, 0.213, -0.091, 0.516],
+  "＞": [0.108, 1.153, 0.090, 0.814],
+  "｝": [-0.001, 0.023, 0.025, 0.783],
+  "ー": [-0.029, 0.158, 0.021, 0.298],
+  "…": [0.063, -0.854, 0.081, 0.773],
+  "―": [0.086, -1.056, 0.075, 0.760],
+  "〰": [0.022, -0.237, 0.075, 0.672],
+  "～": [-0.019, 0.113, 0.036, 0.417],
+  "〜": [-0.023, 0.154, 0.015, 0.274],
+};
+
+// 推定時に各カテゴリの文字を描く変換(verticalText.ts の drawRotatedChar の呼び出しと同じ)
+type GlyphTransform = { chars: string[]; angle: number; xflip: number; yflip: number; align: GlyphAlign };
+const glyphTransforms: Record<keyof VerticalGlyphAdjust, GlyphTransform> = {
+  punctuation:        { chars: ['、', '。'], angle: 0, xflip: 1, yflip: 1, align: "center" },
+  doubleQuoteOpen:    { chars: ['〝'], angle: 0, xflip: -1, yflip: 1, align: "center" },
+  doubleQuoteClose:   { chars: ['〟'], angle: 0, xflip: -1, yflip: 1, align: "center" },
+  smallKana:          { chars: ['ぁ', 'っ', 'ゃ', 'ァ', 'ッ', 'ョ'], angle: 0, xflip: 1, yflip: 1, align: "center" },
+  cornerBracketOpen:  { chars: ['「', '『'], angle: 90, xflip: 1, yflip: 1, align: "right" },
+  cornerBracketClose: { chars: ['」', '』'], angle: 90, xflip: 1, yflip: 1, align: "left" },
+  colon:              { chars: ['：', '；'], angle: 90, xflip: 1, yflip: 1, align: "center" },
+  bracketOpen:        { chars: ['（', '【', '〔', '＜', '｛'], angle: 90, xflip: 1, yflip: 1, align: "right" },
+  bracketClose:       { chars: ['）', '】', '〕', '＞', '｝'], angle: 90, xflip: 1, yflip: 1, align: "left" },
+  prolongedSound:     { chars: ['ー'], angle: 90, xflip: 1, yflip: -1, align: "center" },
+  ellipsis:           { chars: ['…'], angle: 90, xflip: 1, yflip: -1, align: "center" },
+  dash:               { chars: ['―'], angle: 90, xflip: 1, yflip: -1, align: "center" }, // 〰 は持たないフォントが多く、代替フォントの寸法が混ざるので使わない
+  wave:               { chars: ['～', '〜'], angle: 90, xflip: 1, yflip: -1, align: "center" },
+};
+const estimatorSampleText = '田' + Object.values(glyphTransforms).map(t => t.chars.join('')).join('');
+
+// 推定結果のキャッシュ(サイズを除いた context.font がキー)
+const estimateCache = new Map<string, VerticalGlyphAdjust>();
+
+export function getVerticalGlyphAdjust(context: CanvasRenderingContext2D): VerticalGlyphAdjust {
+  const fontFamily = parseFontFamilyFromCssFont(context.font);
   if (fontFamily && verticalGlyphAdjustTable[fontFamily]) {
     return verticalGlyphAdjustTable[fontFamily];
   }
-  return defaultVerticalGlyphAdjust;
+
+  const key = context.font.replace(/\d+(?:\.\d+)?(?:px|pt|em|rem|%)(?:\s*\/\s*[^\s]+)?/, '');
+  const cached = estimateCache.get(key);
+  if (cached) { return cached; }
+
+  const adjust = estimateVerticalGlyphAdjust(context);
+  // Webフォントの読み込み前は代替フォントの寸法になるのでキャッシュしない(描画も代替フォントなので、その場では整合する)
+  if (isFontReady(context.font)) {
+    estimateCache.set(key, adjust);
+  }
+  return adjust;
+}
+
+function isFontReady(cssFont: string): boolean {
+  const fonts = (globalThis as { document?: Document }).document?.fonts;
+  if (!fonts) { return true; }
+  try {
+    return fonts.check(cssFont, estimatorSampleText);
+  } catch {
+    return false;
+  }
+}
+
+// 横書き字形の measureText の結果から、フォントの縦書き字形の位置に合わせるオフセットを推定する。
+// context.font は対象フォントに設定済みであること
+export function estimateVerticalGlyphAdjust(context: CanvasRenderingContext2D): VerticalGlyphAdjust {
+  const unit = context.measureText('田').width; // 全角幅
+  if (!(unit > 0)) { return defaultVerticalGlyphAdjust; }
+
+  const [baseX, baseY] = inkCenter(context, '田', unit, glyphTransforms.punctuation /* 回転なし・中央寄せ */);
+  const adjust = { ...defaultVerticalGlyphAdjust };
+  for (const k of Object.keys(glyphTransforms) as (keyof VerticalGlyphAdjust)[]) {
+    const t = glyphTransforms[k];
+    let sx = 0, sy = 0;
+    for (const c of t.chars) {
+      const [x, y] = inkCenter(context, c, unit, t);
+      const canX = (x - baseX) / unit;
+      const canY = (y - baseY) / unit;
+      const [ax, bx, ay, by] = verticalGlyphEstimator[c];
+      sx += ax + bx * canX - canX;
+      sy += ay + by * canY - canY;
+    }
+    adjust[k] = [sx / t.chars.length, sy / t.chars.length];
+  }
+  return adjust;
+}
+
+// drawRotatedChar と同じ変換(オフセット0)で描いたときのインク中心(字送り枠の中心からの相対)
+function inkCenter(context: CanvasRenderingContext2D, s: string, unit: number, t: GlyphTransform): [number, number] {
+  const tm = context.measureText(s);
+  const cw = tm.width;
+  const originX = t.align === "right" ? unit * 0.5 - cw : t.align === "left" ? -unit * 0.5 : -cw * 0.5;
+  const x = (originX + (tm.actualBoundingBoxRight - tm.actualBoundingBoxLeft) * 0.5) * t.xflip;
+  const y = (unit * 0.5 + (tm.actualBoundingBoxDescent - tm.actualBoundingBoxAscent) * 0.5) * t.yflip;
+  return t.angle === 90 ? [-y, x] : [x, y];
 }
 
 // CanvasRenderingContext2D.font の文字列から先頭のフォントファミリ名を取り出す

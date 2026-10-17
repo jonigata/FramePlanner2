@@ -1,10 +1,7 @@
 import { kinsokuGenerator, isEmojiAt, leaderChars, trailerChars } from "../kinsoku";
 import { parseMarkdownToJson, richTextIterator, type RichFragment } from "./richText";
 import type { Rectangle, RenderingText, DrawMethod } from "./typeSetting";
-import { getVerticalGlyphAdjust, parseFontFamilyFromCssFont, type VerticalGlyphAdjust } from "./verticalGlyphAdjust";
-
-// 全角幅の枠に対する字形の寄せ方
-type GlyphAlign = "center" | "left" | "right";
+import { getVerticalGlyphAdjust, type GlyphAlign, type VerticalGlyphAdjust } from "./verticalGlyphAdjust";
 
 export function drawVerticalText(
   context: CanvasRenderingContext2D, 
@@ -22,7 +19,7 @@ export function drawVerticalText(
     m = measureVerticalText(context, r.height, text, baselineSkip, charSkip, autoNewline);
   }
 
-  const adjust = getVerticalGlyphAdjust(parseFontFamilyFromCssFont(context.font));
+  const adjust = getVerticalGlyphAdjust(context);
 
   let cursorX = r.x + r.width - baselineSkip * 0.5; // center of the text
   for (const line of m.verticalLines!) {

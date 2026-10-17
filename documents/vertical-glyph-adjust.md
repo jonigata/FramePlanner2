@@ -32,17 +32,29 @@ Canvas 2D には `vert` 機能(縦書き用字形)を使う手段がないため
 
 ## 再計測の手順(フォントを追加したとき)
 
-1. `npm run dev` を起動し、ブラウザで `https://<dev host>/documents/vertical-glyph-adjust/fontcheck.html` を開く。
-   対象フォントは `fontWeightMap` のキーから自動で取る。
+1. `npm run dev` を起動し、ブラウザで `fontcheck.html` を開く。対象フォントは `fontWeightMap` のキーから自動で取る。
+   `documents/` は dev サーバーから配信されない(SPA フォールバックで別ページが返る)ので、
+   Playwright の `page.route` でこのファイルの内容を返す、または一時的に `public/` 等へコピーして開く。
 2. DevTools console で `copy(await measureAll())` を実行し、JSON を `measure.json` として保存する。
 3. `python3 documents/vertical-glyph-adjust/gen.py measure.json` を実行する。
-   同じディレクトリに `table.ts` が出力されるので、その内容で `verticalGlyphAdjustTable` を置き換える。
+   カレントディレクトリに `table.ts` が出力されるので、その内容で `verticalGlyphAdjustTable` と `verticalGlyphEstimator` を置き換える。
    標準出力に「中央値で代替した文字」の一覧と最終テーブルが出るので、不自然な置換が無いか確認する。
 4. `await compare(['フォント名', ...])` で「ブラウザ縦書き | FramePlanner」の比較画像(PNG の data URL)が得られるので目視確認する。
 
+## テーブルに無いフォントの推定
+
+`verticalGlyphAdjustTable` に無いフォント(ユーザーがローカルから選んだもの等)は、
+横書き字形の `measureText`(`actualBoundingBox*`)から値を推定する (`estimateVerticalGlyphAdjust`)。
+
+- 文字ごと・軸ごとに「縦書き字形のインク中心 = a + b × (横書き字形を回転・反転したときのインク中心)」とし、
+  係数 `verticalGlyphEstimator` はテーブルのフォント群から最小二乗で求める(`gen.py` が出力)。
+- フォント単位の leave-one-out で、文字ごとの誤差は既定値の平均 0.040em / p90 0.085em に対し 平均 0.031em / p90 0.061em。
+  句読点・引用符・コロン・三点リーダー・ダッシュで効果が大きく、小書き仮名はほぼ改善しない。
+- 1フォントあたり measureText 約30回(初回 1〜2ms)。結果はサイズを除いた `context.font` をキーにキャッシュする。
+  Webフォントの読み込み前(`document.fonts.check` が偽)は代替フォントの寸法になるのでキャッシュしない。
+- 「〰」は持たないフォントが多く代替フォントの寸法が混ざるので、dash の推定には「―」だけを使う。
+
 ## 注意
 
-- `verticalGlyphAdjustTable` に無いフォント(ユーザーがローカルから選んだもの等)は
-  `defaultVerticalGlyphAdjust`(vert 字形を持つフォント群の典型値)を使う。
 - ファミリ名は `context.font` から取り出している (`parseFontFamilyFromCssFont`)。
   Chrome は `"Noto Sans JP"` のように引用符付きで正規化するが、引用符無しの場合もサイズ指定の直後からカンマまでをファミリ名とみなす。

@@ -103,4 +103,23 @@ for f in res:
         lines.append('    %s: [%s, %s],'%(k,fmt(final[f][k][0]),fmt(final[f][k][1])))
     lines.append('  },')
 lines.append("};")
+
+# テーブルに無いフォント用の推定係数: 文字ごと・軸ごとに「縦書き字形のインク中心 = a + b * 回転後の横書き字形のインク中心」を最小二乗で当てはめる
+# (vert字形を持ち、中央値から外れていないサンプルのみ使う)
+def linfit(xs,ys):
+    n=len(xs); mx=sum(xs)/n; my=sum(ys)/n
+    vx=sum((x-mx)**2 for x in xs)
+    b=sum((x-mx)*(y-my) for x,y in zip(xs,ys))/vx if vx>1e-9 else 0.0
+    return my-b*mx,b
+print("\nestimator (a, b per axis, n):")
+lines.append("")
+lines.append("export const verticalGlyphEstimator: Record<string, [number, number, number, number]> = {")
+for c in chars:
+    vals=[res[f]['chars'][c] for f in res if c in res[f]['chars'] and not res[f]['chars'][c].get('missing')]
+    vals=[v for v in vals if has_vert(dict(v,ch=c)) and abs(v['refRel'][0]-median[c][0])<=SANITY and abs(v['refRel'][1]-median[c][1])<=SANITY]
+    ax,bx=linfit([v['canRel'][0] for v in vals],[v['refRel'][0] for v in vals])
+    ay,by=linfit([v['canRel'][1] for v in vals],[v['refRel'][1] for v in vals])
+    print("  %s x: %+.3f %+.3f  y: %+.3f %+.3f  n=%d"%(c,ax,bx,ay,by,len(vals)))
+    lines.append('  "%s": [%s],'%(c,", ".join(("%.3f"%v).replace("-0.000","0.000") for v in (ax,bx,ay,by))))
+lines.append("};")
 open('table.ts','w').write("\n".join(lines)+"\n")
