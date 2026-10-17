@@ -111,13 +111,19 @@ def linfit(xs,ys):
     vx=sum((x-mx)**2 for x in xs)
     b=sum((x-mx)*(y-my) for x,y in zip(xs,ys))/vx if vx>1e-9 else 0.0
     return my-b*mx,b
+CENTER_X_CHARS='ー…―〰～〜'
 print("\nestimator (a, b per axis, n):")
 lines.append("")
 lines.append("export const verticalGlyphEstimator: Record<string, [number, number, number, number]> = {")
 for c in chars:
     vals=[res[f]['chars'][c] for f in res if c in res[f]['chars'] and not res[f]['chars'][c].get('missing')]
     vals=[v for v in vals if has_vert(dict(v,ch=c)) and abs(v['refRel'][0]-median[c][0])<=SANITY and abs(v['refRel'][1]-median[c][1])<=SANITY]
-    ax,bx=linfit([v['canRel'][0] for v in vals],[v['refRel'][0] for v in vals])
+    if c in CENTER_X_CHARS:
+        # 回転して描く線状の記号は、vert字形が横書き字形を回転しただけのフォントが多く、線形だとその偏り(点が低いと左寄り)まで学習して
+        # 未知フォントで列の外へ外挿することがある。x は傾き0(列内の典型位置)に固定する
+        ax,bx=statistics.median(v['refRel'][0] for v in vals),0.0
+    else:
+        ax,bx=linfit([v['canRel'][0] for v in vals],[v['refRel'][0] for v in vals])
     ay,by=linfit([v['canRel'][1] for v in vals],[v['refRel'][1] for v in vals])
     print("  %s x: %+.3f %+.3f  y: %+.3f %+.3f  n=%d"%(c,ax,bx,ay,by,len(vals)))
     lines.append('  "%s": [%s],'%(c,", ".join(("%.3f"%v).replace("-0.000","0.000") for v in (ax,bx,ay,by))))
