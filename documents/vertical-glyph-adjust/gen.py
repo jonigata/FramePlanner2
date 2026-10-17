@@ -129,4 +129,21 @@ for c in chars:
     print("  %s x: %+.3f %+.3f  y: %+.3f %+.3f  n=%d"%(c,ax,bx,ay,by,len(vals)))
     lines.append('  "%s": [%s],'%(c,", ".join(("%.3f"%v).replace("-0.000","0.000") for v in (ax,bx,ay,by))))
 lines.append("};")
+
+# かぎ括弧は始め・終わりの対で x を推定する。vert字形はデザインの高さに関わらず列の中心をはさんで対称に置かれるが、
+# 横書き字形を回転した位置は字形全体が低い(高い)フォントで両方とも左(右)にずれる。対の差(広がり)だけを入力にすると
+# そのずれが打ち消される。始め括弧の x = a + b * (回転後の始め括弧 x - 終わり括弧 x) / 2、終わり括弧はその符号反転
+PAIRS=[('「','」'),('『','』')]
+print("\nbracket pair estimator (a, b, n):")
+lines.append("")
+lines.append("export const verticalBracketPairEstimator: Record<string, [number, number]> = {")
+def pair_ok(v,c):
+    return not v.get('missing') and has_vert(dict(v,ch=c)) and abs(v['refRel'][0]-median[c][0])<=SANITY and abs(v['refRel'][1]-median[c][1])<=SANITY
+for o,c in PAIRS:
+    fs=[f for f in res if o in res[f]['chars'] and c in res[f]['chars'] and pair_ok(res[f]['chars'][o],o) and pair_ok(res[f]['chars'][c],c)]
+    a,b=linfit([(res[f]['chars'][o]['canRel'][0]-res[f]['chars'][c]['canRel'][0])/2 for f in fs],
+               [(res[f]['chars'][o]['refRel'][0]-res[f]['chars'][c]['refRel'][0])/2 for f in fs])
+    print("  %s%s %+.3f %+.3f n=%d"%(o,c,a,b,len(fs)))
+    lines.append('  "%s%s": [%s],'%(o,c,", ".join(("%.3f"%v).replace("-0.000","0.000") for v in (a,b))))
+lines.append("};")
 open('table.ts','w').write("\n".join(lines)+"\n")

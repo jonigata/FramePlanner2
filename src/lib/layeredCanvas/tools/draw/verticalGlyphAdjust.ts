@@ -998,6 +998,14 @@ export const verticalGlyphEstimator: Record<string, [number, number, number, num
   "〜": [0.000, 0.000, 0.015, 0.274],
 };
 
+// かぎ括弧の x は始め・終わりの対で推定する(gen.py が出力)。[a, b]: 始め括弧の x = a + b * (回転後の始め括弧 x - 終わり括弧 x) / 2、
+// 終わり括弧はその符号反転。vert字形はデザインの高さに関わらず列の中心をはさんで対称に置かれるが、
+// 回転した横書き字形は字形全体が低いフォント(Echion など)で両方とも左にずれるので、対の差だけを使ってそのずれを打ち消す
+export const verticalBracketPairEstimator: Record<string, [number, number]> = {
+  "「」": [0.001, 0.952],
+  "『』": [0.005, 0.939],
+};
+
 // 推定時に各カテゴリの文字を描く変換(verticalText.ts の drawRotatedChar の呼び出しと同じ)
 type GlyphTransform = { chars: string[]; angle: number; xflip: number; yflip: number; align: GlyphAlign };
 const glyphTransforms: Record<keyof VerticalGlyphAdjust, GlyphTransform> = {
@@ -1017,7 +1025,7 @@ const glyphTransforms: Record<keyof VerticalGlyphAdjust, GlyphTransform> = {
 };
 const estimatorSampleText = '田' + Object.values(glyphTransforms).map(t => t.chars.join('')).join('');
 
-// 推定結果のキャッシュ(サイズを除いた context.font がキー)
+// 推定結果のキャッシュ(サイズを除いた context.font と、実際に使われている字形の幅がキー)
 const estimateCache = new Map<string, VerticalGlyphAdjust>();
 
 export function getVerticalGlyphAdjust(context: CanvasRenderingContext2D): VerticalGlyphAdjust {
@@ -1026,26 +1034,18 @@ export function getVerticalGlyphAdjust(context: CanvasRenderingContext2D): Verti
     return verticalGlyphAdjustTable[fontFamily];
   }
 
-  const key = context.font.replace(/\d+(?:\.\d+)?(?:px|pt|em|rem|%)(?:\s*\/\s*[^\s]+)?/, '');
+  // フォントの読み込み前は代替フォントの寸法になる。ローカルフォントでは document.fonts.check で読み込み前を
+  // 判定しきれず、代替フォントで推定した値がキャッシュに残ったことがあるので、字形の幅をキーに含めて
+  // 読み込み前後で別の推定値になるようにする
+  const fontKey = context.font.replace(/\d+(?:\.\d+)?(?:px|pt|em|rem|%)(?:\s*\/\s*[^\s]+)?/, '');
+  const unit = context.measureText('田').width;
+  const key = `${fontKey}|${Math.round(context.measureText(estimatorSampleText).width / unit * 1000)}`;
   const cached = estimateCache.get(key);
   if (cached) { return cached; }
 
   const adjust = estimateVerticalGlyphAdjust(context);
-  // Webフォントの読み込み前は代替フォントの寸法になるのでキャッシュしない(描画も代替フォントなので、その場では整合する)
-  if (isFontReady(context.font)) {
-    estimateCache.set(key, adjust);
-  }
+  estimateCache.set(key, adjust);
   return adjust;
-}
-
-function isFontReady(cssFont: string): boolean {
-  const fonts = (globalThis as { document?: Document }).document?.fonts;
-  if (!fonts) { return true; }
-  try {
-    return fonts.check(cssFont, estimatorSampleText);
-  } catch {
-    return false;
-  }
 }
 
 // 横書き字形の measureText の結果から、フォントの縦書き字形の位置に合わせるオフセットを推定する。
@@ -1055,19 +1055,37 @@ export function estimateVerticalGlyphAdjust(context: CanvasRenderingContext2D): 
   if (!(unit > 0)) { return defaultVerticalGlyphAdjust; }
 
   const [baseX, baseY] = inkCenter(context, '田', unit, glyphTransforms.punctuation /* 回転なし・中央寄せ */);
-  const adjust = { ...defaultVerticalGlyphAdjust };
-  for (const k of Object.keys(glyphTransforms) as (keyof VerticalGlyphAdjust)[]) {
-    const t = glyphTransforms[k];
-    let sx = 0, sy = 0;
+  // 回転・反転して描いたときのインク中心(「田」の中心からの相対、全角幅単位)
+  const can: Record<string, [number, number]> = {};
+  for (const t of Object.values(glyphTransforms)) {
     for (const c of t.chars) {
       const [x, y] = inkCenter(context, c, unit, t);
-      const canX = (x - baseX) / unit;
-      const canY = (y - baseY) / unit;
-      const [ax, bx, ay, by] = verticalGlyphEstimator[c];
-      sx += ax + bx * canX - canX;
-      sy += ay + by * canY - canY;
+      can[c] = [(x - baseX) / unit, (y - baseY) / unit];
     }
-    adjust[k] = [sx / t.chars.length, sy / t.chars.length];
+  }
+  // 縦書き字形のインク中心の推定値
+  const target: Record<string, [number, number]> = {};
+  for (const c of Object.keys(can)) {
+    const [ax, bx, ay, by] = verticalGlyphEstimator[c];
+    target[c] = [ax + bx * can[c][0], ay + by * can[c][1]];
+  }
+  for (const pair of Object.keys(verticalBracketPairEstimator)) {
+    const [open, close] = [...pair];
+    const [a, b] = verticalBracketPairEstimator[pair];
+    const h = a + b * (can[open][0] - can[close][0]) * 0.5;
+    target[open][0] = h;
+    target[close][0] = -h;
+  }
+
+  const adjust = { ...defaultVerticalGlyphAdjust };
+  for (const k of Object.keys(glyphTransforms) as (keyof VerticalGlyphAdjust)[]) {
+    const chars = glyphTransforms[k].chars;
+    let sx = 0, sy = 0;
+    for (const c of chars) {
+      sx += target[c][0] - can[c][0];
+      sy += target[c][1] - can[c][1];
+    }
+    adjust[k] = [sx / chars.length, sy / chars.length];
   }
   return adjust;
 }
