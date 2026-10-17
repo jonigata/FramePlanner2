@@ -1,6 +1,10 @@
 import { kinsokuGenerator, isEmojiAt, leaderChars, trailerChars } from "../kinsoku";
 import { parseMarkdownToJson, richTextIterator, type RichFragment } from "./richText";
 import type { Rectangle, RenderingText, DrawMethod } from "./typeSetting";
+import { getVerticalGlyphAdjust, parseFontFamilyFromCssFont, type VerticalGlyphAdjust } from "./verticalGlyphAdjust";
+
+// 全角幅の枠に対する字形の寄せ方
+type GlyphAlign = "center" | "left" | "right";
 
 export function drawVerticalText(
   context: CanvasRenderingContext2D, 
@@ -18,6 +22,8 @@ export function drawVerticalText(
     m = measureVerticalText(context, r.height, text, baselineSkip, charSkip, autoNewline);
   }
 
+  const adjust = getVerticalGlyphAdjust(parseFontFamilyFromCssFont(context.font));
+
   let cursorX = r.x + r.width - baselineSkip * 0.5; // center of the text
   for (const line of m.verticalLines!) {
     let lineH = 0;
@@ -25,7 +31,7 @@ export function drawVerticalText(
     for (const frag of line) {
       let startH: number, endH: number;
       const charScale = frag.size ?? 1;
-      ({lineH, prev, startH, endH} = drawFragment(context, r, cursorX, lineH, charSkip, method, frag, charScale, false, prev));
+      ({lineH, prev, startH, endH} = drawFragment(context, r, cursorX, lineH, charSkip, method, frag, charScale, false, prev, adjust));
       if (frag.ruby) {
         /*
         context.strokeStyle = "red";
@@ -47,7 +53,7 @@ export function drawVerticalText(
           chars: frag.ruby,
           color: frag.color
         }
-        drawFragment(context, r, rubyX, startH, rubyCharSkip, method, rubyFragment, rubySize, true, null);
+        drawFragment(context, r, rubyX, startH, rubyCharSkip, method, rubyFragment, rubySize, true, null, adjust);
       }
     }
     cursorX -= baselineSkip;
@@ -72,9 +78,11 @@ function drawFragment(
   frag: RichFragment,
   charScale: number,
   justify: boolean,
-  prev: string | null): { lineH: number, prev: string | null, startH: number, endH: number } {
+  prev: string | null,
+  adjust: VerticalGlyphAdjust): { lineH: number, prev: string | null, startH: number, endH: number } {
 
   const scaledCharSkip = charSkip * (justify ? 1 : charScale);
+  const emW = context.measureText('田').width; // このフォントの全角幅
   let startH: number | null = null;
   let endH: number | null = null;
 
@@ -103,10 +111,15 @@ function drawFragment(
     return {lineH: lineH + cw, prev, startH, endH};
   }
 
-  function drawRotatedChar(angle: number, ax: number, ay: number, xflip: number, yflip: number, s: string): void {
+  // align: 全角幅(emW)の枠に対する字形の寄せ方。
+  // プロポーショナルフォントでは括弧類が半角幅になっていることがあり、
+  // 字送り幅の中央に置くと回転後の位置が全角字形とずれる。
+  // 始め括弧は右寄せ、終わり括弧は左寄せにすると、全角字形(cw == emW)では従来と同一のまま、
+  // 半角字形でも全角字形の該当する半分と同じ位置に収まる。
+  function drawRotatedChar(angle: number, ax: number, ay: number, xflip: number, yflip: number, s: string, align: GlyphAlign): void {
     const tm: TextMetrics = context.measureText(s);
     const cw = tm.width;
-    const ch = tm.actualBoundingBoxAscent + tm.actualBoundingBoxDescent;
+    const originX = align === "right" ? emW * 0.5 - cw : align === "left" ? -emW * 0.5 : -cw * 0.5;
 
     if (startH === null) {
       startH = lineH + charSkip - tm.actualBoundingBoxAscent; 
@@ -130,7 +143,7 @@ function drawFragment(
     context.scale(xflip, yflip);
 
     // フォントAPIは左下から始まるので、文字の中心に合わせるために調整
-    context.translate(- cw * 0.5, charSkip * 0.5);
+    context.translate(originX, charSkip * 0.5);
     if (method === "fill") {
       if (frag.color) { context.fillStyle = frag.color; }
       context.fillText(s,0,0);
@@ -142,7 +155,7 @@ function drawFragment(
   }
 
   function drawChar(ax: number, ay: number, s: string) {
-    drawRotatedChar(0, ax, ay, 1, 1, s);
+    drawRotatedChar(0, ax, ay, 1, 1, s, "center");
   }
 
   for (const c of frag.chars) {
@@ -151,34 +164,43 @@ function drawFragment(
     lineH += limitedKerning(prev, c) * charSkip * charScale;
     switch (true) {
       case /[、。]/.test(c):
-        drawChar(0.6, -0.6, c);
+        drawChar(...adjust.punctuation, c);
         break;
       case /[“]/.test(c):
-        drawRotatedChar(0, 0.5, 0.5, -1, 1, "〝");
+        drawRotatedChar(0, ...adjust.doubleQuoteOpen, -1, 1, "〝", "center");
         break;
       case /[”]/.test(c):
-        drawRotatedChar(0, -0.4, -0.4, -1, 1, "〟");
+        drawRotatedChar(0, ...adjust.doubleQuoteClose, -1, 1, "〟", "center");
         break;
       case /[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヵヶ]/.test(c):
-        drawChar(0.1, -0.1, c);
+        drawChar(...adjust.smallKana, c);
         break;
-      case /[「『：；]/.test(c):
-        drawRotatedChar(90, 0.2, 0.3, 1, 1, c);
+      case /[「『]/.test(c):
+        drawRotatedChar(90, ...adjust.cornerBracketOpen, 1, 1, c, "right");
+        break;
+      case /[：；]/.test(c):
+        drawRotatedChar(90, ...adjust.colon, 1, 1, c, "center");
         break;
       case /[」』]/.test(c):
-        drawRotatedChar(90, 0.1, -0.1, 1, 1, c);
+        drawRotatedChar(90, ...adjust.cornerBracketClose, 1, 1, c, "left");
         break;
       case /[＜（【〔≪｛]/.test(c):
-        drawRotatedChar(90, 0.15, 0.15, 1, 1, c);
+        drawRotatedChar(90, ...adjust.bracketOpen, 1, 1, c, "right");
         break;
       case /[＞）】〕≫｝]/.test(c):
-        drawRotatedChar(90, 0.15, 0.15, 1, 1, c);
+        drawRotatedChar(90, ...adjust.bracketClose, 1, 1, c, "left");
         break;
-      case /[ー…―〰]/.test(c):
-        drawRotatedChar(90, -0.1, 0.1, 1, -1, c);
+      case /[ー]/.test(c):
+        drawRotatedChar(90, ...adjust.prolongedSound, 1, -1, c, "center");
         break;
-      case /[～〜]/.test(c): // U+FF5E, U+301C
-        drawRotatedChar(90, 0.1, 0.1, 1, 1, c);
+      case /[…]/.test(c):
+        drawRotatedChar(90, ...adjust.ellipsis, 1, -1, c, "center");
+        break;
+      case /[―〰]/.test(c):
+        drawRotatedChar(90, ...adjust.dash, 1, -1, c, "center");
+        break;
+      case /[～〜]/.test(c): // U+FF5E, U+301C。フォントの縦書き字形と同じ向きになるよう上下反転
+        drawRotatedChar(90, ...adjust.wave, 1, -1, c, "center");
         break;
       case isEmojiAt(c, 0):
         drawChar(0, 0, c);

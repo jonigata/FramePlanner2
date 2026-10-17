@@ -1,0 +1,237 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>vertical glyph adjust - measurement harness</title>
+<style>body{margin:0;font-family:sans-serif} canvas{image-rendering:pixelated}</style>
+</head><body>
+<div id="status">init</div>
+<p style="font-size:13px;max-width:60em">
+縦書き記号オフセット(verticalGlyphAdjust.ts)の計測ハーネス。使い方は documents/vertical-glyph-adjust.md を参照。<br>
+DevTools console で <code>await measureAll()</code> → JSON を保存 → gen.py でテーブル生成。<code>await compare(['Noto Sans JP'])</code> で比較画像(data URL)。
+</p>
+<div id="out"></div>
+<script type="module">
+import { fontWeightMap } from '/src/bookeditor/bubbleinspector/fontWeightMap.ts';
+import { drawVerticalText, measureVerticalText } from '/src/lib/layeredCanvas/tools/draw/verticalText.ts';
+
+const EM = 100;
+const localFontFiles = {
+  '源暎アンチック': 'GenEiAntiqueNv5-M',
+  '源暎エムゴ': 'GenEiMGothic2-Black',
+  '源暎ぽっぷる': 'GenEiPOPle-Bk',
+  '源暎ラテゴ': 'GenEiLateGoN_v2',
+  '源暎ラテミン': 'GenEiLateMinN_v2',
+  '源暎きわみゴ': 'GenEiKiwamiGo',
+  "ふい字": 'HuiFont29',
+  "まきばフォント": 'MakibaFont13',
+};
+
+async function toDataUrl(url) {
+  const res = await fetch(url);
+  const blob = await res.blob();
+  return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+}
+
+const cssCache = {};
+const NEEDED = [...'田、。〝〟ぁっゃァッョ「『：；」』（【〔＜｛）】〕＞｝ー…―〰～〜'].map(c => c.codePointAt(0));
+function rangeCovers(rangeText) {
+  const toks = rangeText.split(',').map(t => t.trim()).filter(Boolean);
+  for (const t of toks) {
+    const m = t.match(/^U\+([0-9A-Fa-f?]+)(?:-([0-9A-Fa-f]+))?$/);
+    if (!m) continue;
+    let lo, hi;
+    if (m[1].includes('?')) { lo = parseInt(m[1].replace(/\?/g, '0'), 16); hi = parseInt(m[1].replace(/\?/g, 'F'), 16); }
+    else { lo = parseInt(m[1], 16); hi = m[2] ? parseInt(m[2], 16) : lo; }
+    if (NEEDED.some(cp => lo <= cp && cp <= hi)) return true;
+  }
+  return false;
+}
+// returns embedded css (data urls) and also registers FontFaces in document
+async function prepareFont(family) {
+  if (cssCache[family]) return cssCache[family];
+  const weight = fontWeightMap[family].includes('400') ? '400' : fontWeightMap[family][0];
+  let css;
+  if (localFontFiles[family]) {
+    const data = await toDataUrl(`/fonts/${localFontFiles[family]}.woff2`);
+    css = `@font-face{font-family:"${family}";font-weight:${weight};src:url(${data}) format("woff2");}`;
+    const ff = new FontFace(family, `url(/fonts/${localFontFiles[family]}.woff2) format('woff2')`, { weight });
+    await ff.load(); document.fonts.add(ff);
+  } else {
+    const url = `https://fonts.googleapis.com/css2?family=${family.replace(/\s+/g, '+')}:wght@${weight}&display=swap`;
+    const txt = await (await fetch(url)).text();
+    const blocks = txt.split('}').map(b => b + '}').filter(b => /url\(/.test(b));
+    const kept = [];
+    for (const b of blocks) {
+      const ur = b.match(/unicode-range:\s*([^;]+);/);
+      if (ur && !rangeCovers(ur[1])) continue;
+      kept.push({ b, url: b.match(/url\((https:[^)]+)\)/)[1], ur: ur ? ur[1] : undefined });
+    }
+    const datas = await Promise.all(kept.map(k => toDataUrl(k.url)));
+    css = kept.map((k, i) => k.b.replace(/url\((https:[^)]+)\)/, `url(${datas[i]})`)).join('\n');
+    await Promise.all(kept.map(k => {
+      const ff = new FontFace(family, `url(${k.url})`, { weight, unicodeRange: k.ur });
+      return ff.load().then(f => document.fonts.add(f)).catch(e => console.warn(e));
+    }));
+    console.log(family, 'subsets', blocks.length, '->', kept.length);
+  }
+  cssCache[family] = { css, weight };
+  return cssCache[family];
+}
+
+function inkBBox(ctx, w, h) {
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (d[(y * w + x) * 4 + 3] > 64) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < 0) return null;
+  return { x0, y0, x1: x1 + 1, y1: y1 + 1, cx: (x0 + x1 + 1) / 2, cy: (y0 + y1 + 1) / 2 };
+}
+
+// Reference: render all chars at once, each in a 3EM x 3EM box with the EM cell at its center
+async function refRenderAll(family, weight, css, chars) {
+  const B = EM * 3, COLS = 6;
+  const rows = Math.ceil(chars.length / COLS);
+  const W = B * COLS, H = B * rows;
+  let divs = '';
+  chars.forEach((ch, i) => {
+    const x = (i % COLS) * B + EM, y = Math.floor(i / COLS) * B + EM;
+    divs += `<div xmlns="http://www.w3.org/1999/xhtml" style="position:absolute;left:${x}px;top:${y}px;width:${EM}px;height:${EM}px;writing-mode:vertical-rl;font-family:'${family}';font-weight:${weight};font-size:${EM}px;line-height:1;white-space:pre;color:#000;margin:0;padding:0">${ch}</div>`;
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><style>${css}</style><foreignObject width="${W}" height="${H}">${divs}</foreignObject></svg>`;
+  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  const out = {};
+  chars.forEach((ch, i) => {
+    const x = (i % COLS) * B, y = Math.floor(i / COLS) * B;
+    const sub = document.createElement('canvas'); sub.width = B; sub.height = B;
+    const sctx = sub.getContext('2d');
+    sctx.drawImage(c, x, y, B, B, 0, 0, B, B);
+    const bb = inkBBox(sctx, B, B);
+    if (bb) { bb.cx -= EM; bb.cy -= EM; bb.x0 -= EM; bb.y0 -= EM; bb.x1 -= EM; bb.y1 -= EM; }
+    out[ch] = bb;
+  });
+  window.__lastRef = c;
+  return out;
+}
+
+// Canvas emulation of drawRotatedChar with ax=ay=0, cell = [0,EM]^2 at offset EM
+function canRender(family, weight, ch, angle, xflip, yflip, align) {
+  const S = EM * 3;
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.font = `normal ${weight} ${EM}px '${family}'`;
+  ctx.fillStyle = '#000';
+  const tm = ctx.measureText(ch);
+  const cw = tm.width;
+  const emW = ctx.measureText('田').width;
+  const ox = align === 'right' ? emW * 0.5 - cw : align === 'left' ? -emW * 0.5 : -cw * 0.5;
+  ctx.save();
+  ctx.translate(EM + EM * 0.5, EM + EM * 0.5); // cell center
+  ctx.rotate(angle * Math.PI / 180);
+  ctx.scale(xflip, yflip);
+  ctx.translate(ox, EM * 0.5);
+  ctx.fillText(ch, 0, 0);
+  ctx.restore();
+  const bb = inkBBox(ctx, S, S);
+  if (bb) { bb.cx -= EM; bb.cy -= EM; bb.x0 -= EM; bb.y0 -= EM; bb.x1 -= EM; bb.y1 -= EM; }
+  return { bb, canvas: c, cw };
+}
+
+// categories: [chars, refChar(optional map), angle, xflip, yflip]
+export const CATS = [
+  { key: 'punct', chars: ['、', '。'], angle: 0, xflip: 1, yflip: 1 },
+  { key: 'dqOpen', chars: ['〝'], angle: 0, xflip: -1, yflip: 1 },
+  { key: 'dqClose', chars: ['〟'], angle: 0, xflip: -1, yflip: 1 },
+  { key: 'small', chars: ['ぁ', 'っ', 'ゃ', 'ァ', 'ッ', 'ョ'], angle: 0, xflip: 1, yflip: 1 },
+  { key: 'cornerOpen', chars: ['「', '『'], angle: 90, xflip: 1, yflip: 1, align: 'right' },
+  { key: 'colon', chars: ['：', '；'], angle: 90, xflip: 1, yflip: 1 },
+  { key: 'cornerClose', chars: ['」', '』'], angle: 90, xflip: 1, yflip: 1, align: 'left' },
+  { key: 'parenOpen', chars: ['（', '【', '〔', '＜', '｛'], angle: 90, xflip: 1, yflip: 1, align: 'right' },
+  { key: 'parenClose', chars: ['）', '】', '〕', '＞', '｝'], angle: 90, xflip: 1, yflip: 1, align: 'left' },
+  { key: 'prolonged', chars: ['ー'], angle: 90, xflip: 1, yflip: -1 },
+  { key: 'ellipsis', chars: ['…'], angle: 90, xflip: 1, yflip: -1 },
+  { key: 'dash', chars: ['―'], angle: 90, xflip: 1, yflip: -1 },
+  { key: 'wavy', chars: ['〰'], angle: 90, xflip: 1, yflip: -1 },
+  { key: 'wave', chars: ['～', '〜'], angle: 90, xflip: 1, yflip: -1 },
+];
+
+window.measureFont = async function(family) {
+  const { css, weight } = await prepareFont(family);
+  const result = { family, weight, base: {}, chars: {} };
+  const allChars = ['田', ...CATS.flatMap(c => c.chars)];
+  const refs = await refRenderAll(family, weight, css, allChars);
+  const rb = refs['田'];
+  const cb = canRender(family, weight, '田', 0, 1, 1, 'center').bb;
+  result.base = { ref: rb, can: cb };
+  for (const cat of CATS) {
+    for (const ch of cat.chars) {
+      const r = refs[ch];
+      const c = canRender(family, weight, ch, cat.angle, cat.xflip, cat.yflip, cat.align || 'center');
+      if (!r || !c.bb) { result.chars[ch] = { cat: cat.key, missing: true }; continue; }
+      const ax = ((r.cx - rb.cx) - (c.bb.cx - cb.cx)) / EM;
+      const ay = ((r.cy - rb.cy) - (c.bb.cy - cb.cy)) / EM;
+      result.chars[ch] = { cat: cat.key, ax: +ax.toFixed(3), ay: +ay.toFixed(3),
+        refRel: [(r.cx - rb.cx) / EM, (r.cy - rb.cy) / EM], canRel: [(c.bb.cx - cb.cx) / EM, (c.bb.cy - cb.cy) / EM],
+        ref: [r.x0, r.y0, r.x1, r.y1], can: [c.bb.x0, c.bb.y0, c.bb.x1, c.bb.y1], cw: c.cw };
+    }
+  }
+  return result;
+};
+
+
+const LINES = ["「あ」、い。『う』ぁっゃァッ", "（え）【お】〔か〕｛き｝＜く＞", "ーけ…こ―さ〰し～す“せ”：そ；"];
+window.compare = async function(families, lines) {
+  lines = lines || LINES;
+  const FS = 44, bs = FS * 1.5, cs = FS;
+  const maxChars = Math.max(...lines.map(l => [...l].length));
+  const colW = Math.ceil(bs * lines.length + 20), colH = Math.ceil(cs * (maxChars + 1) + 20);
+  const W = colW * 2 + 10, H = colH + 30;
+  const COLS = 2; const out = document.createElement('canvas'); out.width = W * COLS; out.height = H * Math.ceil(families.length / COLS);
+  const octx = out.getContext('2d');
+  octx.fillStyle = '#fff'; octx.fillRect(0, 0, out.width, out.height);
+  let idx = 0;
+  for (const family of families) {
+    const y = Math.floor(idx / COLS) * H; const xo = (idx % COLS) * W; idx++;
+    octx.save(); octx.translate(xo, 0);
+    const { css, weight } = await prepareFont(family);
+    octx.fillStyle = '#000'; octx.font = '16px sans-serif'; octx.fillText(family + '   [browser vertical-rl | FramePlanner]', 4, y + 20);
+    // ref
+    let divs = '';
+    for (const l of lines) divs += `<div xmlns="http://www.w3.org/1999/xhtml" style="writing-mode:vertical-rl;white-space:pre;font-family:'${family}';font-weight:${weight};font-size:${FS}px;line-height:1.5;color:#000;margin:0;padding:0">${l.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${colW}" height="${colH}"><style>${css}</style><foreignObject width="${colW}" height="${colH}"><div xmlns="http://www.w3.org/1999/xhtml" style="display:flex;flex-direction:row-reverse;justify-content:flex-start;padding:10px;margin:0">${divs}</div></foreignObject></svg>`;
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+    octx.drawImage(img, 0, y + 30);
+    // old / new
+    const t = lines.join('\n');
+    [[drawVerticalText, measureVerticalText]].forEach(([draw, measure], i) => {
+      const c = document.createElement('canvas'); c.width = colW; c.height = colH;
+      const ctx = c.getContext('2d');
+      ctx.font = `normal ${weight} ${FS}px '${family}'`;
+      ctx.fillStyle = '#000';
+      const m = measure(ctx, Infinity, t, bs, cs, false);
+      draw(ctx, 'fill', { x: 10, y: 10, width: m.width, height: m.height }, t, bs, cs, 0.5, 0.5, m, false);
+      octx.drawImage(c, colW * (i + 1) + 5, y + 30);
+    });
+    // separators
+    octx.strokeStyle = '#ccc'; octx.beginPath();
+    for (let i = 1; i < 2; i++) { octx.moveTo(colW * i + 2, y + 25); octx.lineTo(colW * i + 2, y + H); }
+    octx.moveTo(0, y + H - 1); octx.lineTo(W, y + H - 1); octx.moveTo(W - 1, y); octx.lineTo(W - 1, y + H); octx.stroke();
+    octx.restore();
+  }
+  return out.toDataURL('image/png');
+};
+window.allFamilies = Object.keys(fontWeightMap);
+window.measureAll = async function() {
+  const results = {}, errors = {};
+  for (const f of window.allFamilies) {
+    try { results[f] = await window.measureFont(f); } catch (e) { errors[f] = String(e); }
+  }
+  return JSON.stringify({ results, errors });
+};
+document.getElementById('status').textContent = 'ready';
+</script>
+</body></html>
