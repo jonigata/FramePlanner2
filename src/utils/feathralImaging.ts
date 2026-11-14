@@ -383,6 +383,7 @@ export const modeOptionsTree: readonly ModeTreeItem[] = [
     groupId: 'seedream',
     groupName: 'Seedream',
     children: [
+      { value: 'seedream/v5.5', name: 'Seedream v5.5', uiType: 'seedream', textedit: true, refRange: { min: 0, max: 10 }, timeFactor: 10, pageImaging: true, sizeRange: { min: 1024, max: 2048 } },
       { value: 'seedream/v5-pro', name: 'Seedream v5 Pro', uiType: 'seedream', textedit: true, refRange: { min: 0, max: 10 }, timeFactor: 12, pageImaging: true, sizeRange: { min: 1536, max: 2048 } },
       { value: 'seedream/v5-flash', name: 'Seedream v5 Flash', uiType: 'seedream', textedit: true, refRange: { min: 0, max: 10 }, timeFactor: 8, pageImaging: true, sizeRange: { min: 1024, max: 2048 } },
       { value: 'seedream/v5-lite', name: 'Seedream v5 Lite', uiType: 'seedream', textedit: true, refRange: { min: 0, max: 10 }, timeFactor: 12, pageImaging: true, sizeRange: { min: 1536, max: 3072 } },

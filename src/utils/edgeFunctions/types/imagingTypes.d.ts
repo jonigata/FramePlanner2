@@ -63,6 +63,7 @@ export const ImagingModelSchema = z.enum([
   "seedream/v5-lite",
   "seedream/v5-pro",
   "seedream/v5-flash",
+  "seedream/v5.5",
   "qwen-image-edit/multiple-angles",
   "flux-2-dev",
   "flux-2-pro",

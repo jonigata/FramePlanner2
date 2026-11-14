@@ -37,7 +37,7 @@ export function getFlux3Resolution(size: { width: number; height: number }): Flu
     return (FLUX3_TIERS.find(t => px <= t.maxPixels) ?? FLUX3_TIERS[FLUX3_TIERS.length - 1]).resolution;
 }
 
-type CostSpec = { kind: 'fixed', value: number } | { kind: 'perMP', value: number } | { kind: 'perMP/IO', input: number, output: number } | { kind: 'perResolution', tiers: Record<NanoBananaResolution, number> } | { kind: 'perSizeTier', tiers: { maxPixels: number, value: number }[] };
+type CostSpec = { kind: 'fixed', value: number } | { kind: 'perMP', value: number } | { kind: 'perMP/IO', input: number, output: number } | { kind: 'perResolution', tiers: Record<NanoBananaResolution, number> } | { kind: 'perSizeTier', tiers: { maxPixels: number, value: number }[], perInput?: number };
 
 // モード単位で単一仕様に一般化（ref画像数には非依存）
 const COST_SPEC: Record<ImagingModel, CostSpec> = {
@@ -90,6 +90,8 @@ const COST_SPEC: Record<ImagingModel, CostSpec> = {
     // seedream/v5-pro は出力サイズで2段階（$0.0675 @≤1536², $0.135 @≤2048²）
     "seedream/v5-flash": { kind: 'fixed', value: 4 },
     "seedream/v5-pro": { kind: 'perSizeTier', tiers: [{ maxPixels: 1536 * 1536, value: 10 }, { maxPixels: Infinity, value: 20 }] },
+    // seedream/v5.5 は出力 $0.03 @≤2,610,000px, $0.0405 @それ以上 + 入力画像1枚あたり $0.012
+    "seedream/v5.5": { kind: 'perSizeTier', tiers: [{ maxPixels: 2610000, value: 5 }, { maxPixels: Infinity, value: 6 }], perInput: 2 },
     // FLUX 2 系
     "flux-2-dev": { kind: 'perMP/IO', input: 2, output:2 },
     "flux-2-pro": { kind: 'perMP/IO', input: 2, output:5 },
@@ -221,10 +223,9 @@ function calcFromSpec(spec: CostSpec, outputSize: ImageSize, inputSizes: ImageSi
             return spec.tiers[getResolutionFromSize(outputSize)];
         case 'perSizeTier': {
             const px = outputSize.width * outputSize.height;
-            for (const tier of spec.tiers) {
-                if (px <= tier.maxPixels) return tier.value;
-            }
-            return spec.tiers[spec.tiers.length - 1].value;
+            const inputCost = (spec.perInput ?? 0) * inputSizes.length;
+            const tier = spec.tiers.find(t => px <= t.maxPixels) ?? spec.tiers[spec.tiers.length - 1];
+            return tier.value + inputCost;
         }
     }
 }
