@@ -40,6 +40,12 @@ export const ImagingModelSchema = z.enum([
   "gpt-image-2.5/flare/low",
   "gpt-image-2.5/flare/medium",
   "gpt-image-2.5/flare/high",
+  "gpt-image-2.6/sunburst/low",
+  "gpt-image-2.6/sunburst/medium",
+  "gpt-image-2.6/sunburst/high",
+  "gpt-image-2.6/flare/low",
+  "gpt-image-2.6/flare/medium",
+  "gpt-image-2.6/flare/high",
   "qwen-image",
   "qwen-image-2",
   "qwen-image-2/pro",
@@ -74,7 +80,7 @@ export const ImagingModelSchema = z.enum([
 ]);
 export type ImagingModel = z.infer<typeof ImagingModelSchema>;
 
-export const ImagingProviderSchema = z.enum(["flux", "gpt-image-1", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5", "qwen", "seedream", "decart"]);
+export const ImagingProviderSchema = z.enum(["flux", "gpt-image-1", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5", "gpt-image-2.6", "qwen", "seedream", "decart"]);
 export type ImagingProvider = z.infer<typeof ImagingProviderSchema>;
 
 const AngleSchema = z.object({

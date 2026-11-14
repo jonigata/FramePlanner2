@@ -96,6 +96,7 @@ export function buildImageDataUrlsForPrompt(
 export function inferProvider(m: ImagingModel): ImagingProvider {
   if (m.startsWith('gpt-image-1/')) return 'gpt-image-1';
   if (m.startsWith('gpt-image-1.5/')) return 'gpt-image-1.5';
+  if (m.startsWith('gpt-image-2.6/')) return 'gpt-image-2.6';
   if (m.startsWith('gpt-image-2.5/')) return 'gpt-image-2.5';
   if (m.startsWith('gpt-image-2/')) return 'gpt-image-2';
   if (m.startsWith('qwen-image')) return 'qwen';
@@ -411,24 +412,24 @@ export const modeOptionsTree: readonly ModeTreeItem[] = [
   { value: 'qwen-image-edit/multiple-angles', name: 'アングル編集', uiType: 'flux', textedit: false, refRange: { min: 1, max: 1 }, timeFactor: 12, pageImaging: false },
   // FLUX 3
   { value: 'flux-3', name: 'Flux 3', uiType: 'flux', textedit: true, refRange: { min: 0, max: 10 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 768, max: 2048 } },
-  // GPT-image-2.5 Flare グループ
+  // GPT-image-2.6 Flare グループ
   {
-    groupId: 'gpt-image-2.5-flare',
-    groupName: 'gpt-image-2.5 Flare(高速)',
+    groupId: 'gpt-image-2.6-flare',
+    groupName: 'gpt-image-2.6 Flare(高速)',
     children: [
-      { value: 'gpt-image-2.5/flare/low', name: 'gpt-image-2.5 Flare Low', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
-      { value: 'gpt-image-2.5/flare/medium', name: 'gpt-image-2.5 Flare Medium', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 22, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
-      { value: 'gpt-image-2.5/flare/high', name: 'gpt-image-2.5 Flare High', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 40, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+      { value: 'gpt-image-2.6/flare/low', name: 'gpt-image-2.6 Flare Low', uiType: 'gpt-image-2.6', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+      { value: 'gpt-image-2.6/flare/medium', name: 'gpt-image-2.6 Flare Medium', uiType: 'gpt-image-2.6', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 22, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+      { value: 'gpt-image-2.6/flare/high', name: 'gpt-image-2.6 Flare High', uiType: 'gpt-image-2.6', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 40, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
     ] as const,
   },
-  // GPT-image-2.5 Sunburst グループ
+  // GPT-image-2.6 Sunburst グループ
   {
-    groupId: 'gpt-image-2.5-sunburst',
-    groupName: 'gpt-image-2.5 Sunburst(精密)',
+    groupId: 'gpt-image-2.6-sunburst',
+    groupName: 'gpt-image-2.6 Sunburst(精密)',
     children: [
-      { value: 'gpt-image-2.5/sunburst/low', name: 'gpt-image-2.5 Sunburst Low', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
-      { value: 'gpt-image-2.5/sunburst/medium', name: 'gpt-image-2.5 Sunburst Medium', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 22, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
-      { value: 'gpt-image-2.5/sunburst/high', name: 'gpt-image-2.5 Sunburst High', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 40, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+      { value: 'gpt-image-2.6/sunburst/low', name: 'gpt-image-2.6 Sunburst Low', uiType: 'gpt-image-2.6', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+      { value: 'gpt-image-2.6/sunburst/medium', name: 'gpt-image-2.6 Sunburst Medium', uiType: 'gpt-image-2.6', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 22, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+      { value: 'gpt-image-2.6/sunburst/high', name: 'gpt-image-2.6 Sunburst High', uiType: 'gpt-image-2.6', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 40, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
     ] as const,
   },
   // レガシーグループ
@@ -436,6 +437,26 @@ export const modeOptionsTree: readonly ModeTreeItem[] = [
     groupId: 'legacy',
     groupName: 'レガシー',
     children: [
+      // GPT-image-2.5 Flare サブグループ
+      {
+        groupId: 'gpt-image-2.5-flare',
+        groupName: 'gpt-image-2.5 Flare(高速)',
+        children: [
+          { value: 'gpt-image-2.5/flare/low', name: 'gpt-image-2.5 Flare Low', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+          { value: 'gpt-image-2.5/flare/medium', name: 'gpt-image-2.5 Flare Medium', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 22, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+          { value: 'gpt-image-2.5/flare/high', name: 'gpt-image-2.5 Flare High', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 40, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+        ] as const,
+      },
+      // GPT-image-2.5 Sunburst サブグループ
+      {
+        groupId: 'gpt-image-2.5-sunburst',
+        groupName: 'gpt-image-2.5 Sunburst(精密)',
+        children: [
+          { value: 'gpt-image-2.5/sunburst/low', name: 'gpt-image-2.5 Sunburst Low', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+          { value: 'gpt-image-2.5/sunburst/medium', name: 'gpt-image-2.5 Sunburst Medium', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 22, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+          { value: 'gpt-image-2.5/sunburst/high', name: 'gpt-image-2.5 Sunburst High', uiType: 'gpt-image-2.5', textedit: true, refRange: { min: 0, max: 4 }, timeFactor: 40, pageImaging: true, sizeRange: { min: 1024, max: 3840 } },
+        ] as const,
+      },
       // GPT-image-2 サブグループ
       {
         groupId: 'gpt-image-2',
