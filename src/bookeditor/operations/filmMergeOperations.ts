@@ -7,7 +7,7 @@ import { drawProceduralEffect } from "../../lib/layeredCanvas/tools/draw/procedu
 /**
  * 選択されたレイヤー（未選択の場合は全レイヤー）を結合する
  */
-export function mergeSelectedFilms(filmStack: FilmStack, paperSize: Vector): Film | null {
+export function mergeSelectedFilms(filmStack: FilmStack, paperSize: Vector): Film | "tooLarge" | null {
   const targetFilms = filmStack.getOperationTargetFilms();
   
   if (targetFilms.length === 0) {
@@ -29,8 +29,8 @@ export function mergeSelectedFilms(filmStack: FilmStack, paperSize: Vector): Fil
   // 結合レイヤーを描画
   const mergedFilm = renderMergedFilms(targetFilms, boundingRect, paperSize);
   
-  if (!mergedFilm) {
-    return null;
+  if (!mergedFilm || mergedFilm === "tooLarge") {
+    return mergedFilm;
   }
 
   // 対象レイヤーを削除し、結合レイヤーを挿入
@@ -131,13 +131,16 @@ function getTransformedFilmCorners(film: Film, paperSize: Vector): Vector[] {
 /**
  * 結合レイヤーを描画
  */
-function renderMergedFilms(films: Film[], boundingRect: { left: number, top: number, width: number, height: number }, paperSize: Vector): Film | null {
+function renderMergedFilms(films: Film[], boundingRect: { left: number, top: number, width: number, height: number }, paperSize: Vector): Film | "tooLarge" | null {
   // 最小サイズを保証
   const width = Math.max(1, Math.ceil(boundingRect.width));
   const height = Math.max(1, Math.ceil(boundingRect.height));
   
   const canvas = makePlainCanvas(width, height);
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx || !isCanvasUsable(ctx, width, height)) {
+    return "tooLarge";
+  }
   
   // 描画座標をバウンディングボックスの左上を原点とする座標系に変換
   ctx.translate(-boundingRect.left, -boundingRect.top);
@@ -201,6 +204,22 @@ function renderMergedFilms(films: Film[], boundingRect: { left: number, top: num
   mergedFilm.reverse = [1, 1];
   
   return mergedFilm;
+}
+
+/**
+ * ブラウザの上限を超えたキャンバスは例外を出さずに描画が無視されるので、
+ * 右下の1ピクセルに描いて読み戻せるかで実際に使えるかを確かめる
+ */
+function isCanvasUsable(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  try {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(width - 1, height - 1, 1, 1);
+    const usable = ctx.getImageData(width - 1, height - 1, 1, 1).data[3] !== 0;
+    ctx.clearRect(width - 1, height - 1, 1, 1);
+    return usable;
+  } catch {
+    return false;
+  }
 }
 
 /**

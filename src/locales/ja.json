@@ -337,7 +337,8 @@
     "errors": {
       "notLoggedIn": "ログインしていないと使えません",
       "outpaintFailed": "アウトペインティングに失敗しました",
-      "noDownloadableImage": "ダウンロードできる画像がありません"
+      "noDownloadableImage": "ダウンロードできる画像がありません",
+      "mergedLayerTooLarge": "結合したレイヤーが巨大すぎます。場所のずれたレイヤーなどがないか確認をお願いします"
     }
   },
   "generator": {

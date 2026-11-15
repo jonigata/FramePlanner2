@@ -630,8 +630,8 @@ async function flattenAndUpscaleAction(args: string[]): Promise<unknown> {
       let flattened = false;
       if (stack.films.length >= 2) {
         const merged = mergeSelectedFilms(stack, page.paperSize);
-        if (!merged) {
-          report.push({ page: pageIdx, leaf: leafIdx, action: 'error', detail: 'merge failed' });
+        if (!merged || merged === "tooLarge") {
+          report.push({ page: pageIdx, leaf: leafIdx, action: 'error', detail: merged === "tooLarge" ? 'merged layer too large' : 'merge failed' });
           continue;
         }
         flattened = true;

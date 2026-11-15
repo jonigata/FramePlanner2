@@ -82,12 +82,12 @@ export async function canvasToBlob(canvas: HTMLCanvasElement, format: string = "
     });
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) {
         resolve(blob);
       } else {
-        throw new Error(`Failed to convert canvas to blob, ${canvas.width}x${canvas.height}`);
+        reject(new Error(`Failed to convert canvas to blob, ${canvas.width}x${canvas.height}`));
       }
     }, format, 1.0);
   });

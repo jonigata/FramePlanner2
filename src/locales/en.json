@@ -337,7 +337,8 @@
     "errors": {
       "notLoggedIn": "Cannot use without login",
       "outpaintFailed": "Outpainting failed",
-      "noDownloadableImage": "No downloadable image available"
+      "noDownloadableImage": "No downloadable image available",
+      "mergedLayerTooLarge": "The merged layer would be too large. Please check for layers that are out of place."
     }
   },
   "generator": {

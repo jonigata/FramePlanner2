@@ -8,6 +8,7 @@
   import { buildMedia } from '../../lib/layeredCanvas/dataModels/media';
   import { mergeSelectedFilms } from '../operations/filmMergeOperations';
   import { _ } from 'svelte-i18n';
+  import { toastStore } from '@skeletonlabs/skeleton';
   import { redrawToken } from '../workspaceStore';
 
   export let showsBarrier: boolean;
@@ -85,6 +86,10 @@
     }
     
     const mergedFilm = mergeSelectedFilms(filmStack, paperSize);
+    if (mergedFilm === "tooLarge") {
+      toastStore.trigger({ message: $_('frame.errors.mergedLayerTooLarge'), timeout: 5000 });
+      return;
+    }
     if (mergedFilm) {
       dispatch('commit', true);
       filmStack = filmStack;
