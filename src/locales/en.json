@@ -567,7 +567,14 @@
       "referenceImages": "Reference Images",
       "dropReferenceImages": "Drop or paste reference images here",
       "referenceImageCount": "Reference images",
-      "historyHint": "Ctrl + ↑↓ to browse history"
+      "historyHint": "Ctrl + ↑↓ to browse history",
+      "scribble": "Scribble",
+      "scribbleColor": {
+        "red": "Red",
+        "green": "Green",
+        "blue": "Blue"
+      },
+      "scribbleEraser": "Eraser"
     },
     "textLift": {
       "title": "Text Lift",

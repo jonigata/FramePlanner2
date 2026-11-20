@@ -569,7 +569,14 @@
       "referenceImages": "参考画像",
       "dropReferenceImages": "参考画像をドロップまたはペーストしてください",
       "referenceImageCount": "参考画像数",
-      "historyHint": "Ctrl + ↑↓ で履歴を表示"
+      "historyHint": "Ctrl + ↑↓ で履歴を表示",
+      "scribble": "指示書き込み",
+      "scribbleColor": {
+        "red": "赤",
+        "green": "緑",
+        "blue": "青"
+      },
+      "scribbleEraser": "消しゴム"
     },
     "textLift": {
       "title": "テキスト抽出",

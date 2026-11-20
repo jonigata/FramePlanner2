@@ -10,6 +10,9 @@
   import ReferenceImageDropzone from './ReferenceImageDropzone.svelte';
   import RosterPortraitPicker from './RosterPortraitPicker.svelte';
   import { modeOptions } from '../utils/feathralImaging';
+  import undoIcon from '../assets/undo.webp';
+  import redoIcon from '../assets/redo.webp';
+  import eraserIcon from '../assets/filmlist/eraser.webp';
 
   let title: string;
   let imageSource: HTMLCanvasElement;
@@ -20,6 +23,21 @@
   const CANVAS_HEIGHT = 600;
 
   let canvasElement: HTMLCanvasElement;
+
+  // 指示用落書き（APIへの入力画像にのみ合成し、ソースレイヤーには反映しない）
+  type ScribbleTool = 'red' | 'green' | 'blue' | 'eraser';
+  type Stroke = { tool: ScribbleTool; points: { x: number; y: number }[] };
+  const SCRIBBLE_COLORS: { tool: ScribbleTool; color: string }[] = [
+    { tool: 'red', color: '#ff0000' },
+    { tool: 'green', color: '#00ff00' },
+    { tool: 'blue', color: '#0000ff' },
+  ];
+  let scribbleTool: ScribbleTool = 'red';
+  let strokes: Stroke[] = [];
+  let redoStack: Stroke[] = [];
+  let currentStroke: Stroke | null = null;
+  let scribbleCanvas: HTMLCanvasElement | null = null;
+  let drawRect = { x: 0, y: 0, width: 0, height: 0 };
   let prompt = '';
   let placeholder = $_('dialogs.textEdit.placeholder');
   let submitTrigger = 0;
@@ -66,36 +84,144 @@
     }
   });
 
+  function computeDrawRect() {
+    const imageAspect = imageSource.width / imageSource.height;
+    const canvasAspect = CANVAS_WIDTH / CANVAS_HEIGHT;
+    if (imageAspect > canvasAspect) {
+      const height = CANVAS_WIDTH / imageAspect;
+      drawRect = { x: 0, y: (CANVAS_HEIGHT - height) / 2, width: CANVAS_WIDTH, height };
+    } else {
+      const width = CANVAS_HEIGHT * imageAspect;
+      drawRect = { x: (CANVAS_WIDTH - width) / 2, y: 0, width, height: CANVAS_HEIGHT };
+    }
+  }
+
   function drawImageOnCanvas() {
     if (!imageSource || !canvasElement) return;
-    
+
     const ctx = canvasElement.getContext('2d');
     if (!ctx) return;
 
-    // キャンバスをクリア
+    computeDrawRect();
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-    
-    // 画像のアスペクト比を保持してキャンバスに描画
-    const imageAspect = imageSource.width / imageSource.height;
-    const canvasAspect = CANVAS_WIDTH / CANVAS_HEIGHT;
-    
-    let drawWidth, drawHeight, drawX, drawY;
-    
-    if (imageAspect > canvasAspect) {
-      // 画像が横長の場合
-      drawWidth = CANVAS_WIDTH;
-      drawHeight = CANVAS_WIDTH / imageAspect;
-      drawX = 0;
-      drawY = (CANVAS_HEIGHT - drawHeight) / 2;
-    } else {
-      // 画像が縦長の場合
-      drawWidth = CANVAS_HEIGHT * imageAspect;
-      drawHeight = CANVAS_HEIGHT;
-      drawX = (CANVAS_WIDTH - drawWidth) / 2;
-      drawY = 0;
+    ctx.drawImage(imageSource, drawRect.x, drawRect.y, drawRect.width, drawRect.height);
+    if (scribbleCanvas && (strokes.length > 0 || currentStroke)) {
+      ctx.drawImage(scribbleCanvas, drawRect.x, drawRect.y, drawRect.width, drawRect.height);
     }
-    
-    ctx.drawImage(imageSource, drawX, drawY, drawWidth, drawHeight);
+  }
+
+  function getPenWidth(tool: ScribbleTool): number {
+    const base = Math.max(4, Math.max(imageSource.width, imageSource.height) / 120);
+    return tool === 'eraser' ? base * 3 : base;
+  }
+
+  function strokeOnContext(ctx: CanvasRenderingContext2D, stroke: Stroke) {
+    const points = stroke.points;
+    if (points.length === 0) return;
+    ctx.save();
+    if (stroke.tool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.strokeStyle = '#000';
+      ctx.fillStyle = '#000';
+    } else {
+      const color = SCRIBBLE_COLORS.find(c => c.tool === stroke.tool)!.color;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+    }
+    const width = getPenWidth(stroke.tool);
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (points.length === 1) {
+      ctx.beginPath();
+      ctx.arc(points[0].x, points[0].y, width / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) {
+        ctx.lineTo(points[i].x, points[i].y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function renderScribble() {
+    if (!imageSource) return;
+    if (!scribbleCanvas) {
+      scribbleCanvas = document.createElement('canvas');
+      scribbleCanvas.width = imageSource.width;
+      scribbleCanvas.height = imageSource.height;
+    }
+    const ctx = scribbleCanvas.getContext('2d')!;
+    ctx.clearRect(0, 0, scribbleCanvas.width, scribbleCanvas.height);
+    for (const stroke of strokes) {
+      strokeOnContext(ctx, stroke);
+    }
+    if (currentStroke) {
+      strokeOnContext(ctx, currentStroke);
+    }
+    drawImageOnCanvas();
+  }
+
+  function toImagePoint(e: PointerEvent): { x: number; y: number } {
+    const rect = canvasElement.getBoundingClientRect();
+    const cx = (e.clientX - rect.left) * CANVAS_WIDTH / rect.width;
+    const cy = (e.clientY - rect.top) * CANVAS_HEIGHT / rect.height;
+    return {
+      x: (cx - drawRect.x) * imageSource.width / drawRect.width,
+      y: (cy - drawRect.y) * imageSource.height / drawRect.height,
+    };
+  }
+
+  function onPointerDown(e: PointerEvent) {
+    if (!imageSource || e.button !== 0) return;
+    canvasElement.setPointerCapture(e.pointerId);
+    currentStroke = { tool: scribbleTool, points: [toImagePoint(e)] };
+    renderScribble();
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    if (!currentStroke) return;
+    currentStroke.points.push(toImagePoint(e));
+    renderScribble();
+  }
+
+  function onPointerUp(e: PointerEvent) {
+    if (!currentStroke) return;
+    if (canvasElement.hasPointerCapture(e.pointerId)) {
+      canvasElement.releasePointerCapture(e.pointerId);
+    }
+    strokes = [...strokes, currentStroke];
+    redoStack = [];
+    currentStroke = null;
+    renderScribble();
+  }
+
+  function undoScribble() {
+    if (strokes.length === 0) return;
+    redoStack = [...redoStack, strokes[strokes.length - 1]];
+    strokes = strokes.slice(0, -1);
+    renderScribble();
+  }
+
+  function redoScribble() {
+    if (redoStack.length === 0) return;
+    strokes = [...strokes, redoStack[redoStack.length - 1]];
+    redoStack = redoStack.slice(0, -1);
+    renderScribble();
+  }
+
+  function buildSubmitImage(): HTMLCanvasElement {
+    if (strokes.length === 0 || !scribbleCanvas) return imageSource;
+    const composed = document.createElement('canvas');
+    composed.width = imageSource.width;
+    composed.height = imageSource.height;
+    const ctx = composed.getContext('2d')!;
+    ctx.drawImage(imageSource, 0, 0);
+    ctx.drawImage(scribbleCanvas, 0, 0);
+    return composed;
   }
 
   function onCancel() {
@@ -110,7 +236,7 @@
     submitTrigger++;
 
     $modalStore[0].response?.({
-      image: imageSource,
+      image: buildSubmitImage(),
       prompt: prompt,
       model: selectedModel,
       referenceImages: referenceMedias,
@@ -127,12 +253,43 @@
   <section class="p-4">
     <div class="main-content-container">
       <div class="left-pane">
+        <div class="scribble-toolbar">
+          <span class="scribble-label">{$_('dialogs.textEdit.scribble')}</span>
+          {#each SCRIBBLE_COLORS as c}
+            <button
+              class="color-swatch"
+              class:selected={scribbleTool === c.tool}
+              style="background-color: {c.color};"
+              title={$_(`dialogs.textEdit.scribbleColor.${c.tool}`)}
+              on:click={() => scribbleTool = c.tool}
+            />
+          {/each}
+          <button
+            class="tool-button"
+            class:selected={scribbleTool === 'eraser'}
+            title={$_('dialogs.textEdit.scribbleEraser')}
+            on:click={() => scribbleTool = 'eraser'}
+          >
+            <img src={eraserIcon} alt="eraser" />
+          </button>
+          <div class="toolbar-separator" />
+          <button class="tool-button" title="Undo" on:click={undoScribble} disabled={strokes.length === 0}>
+            <img src={undoIcon} alt="undo" />
+          </button>
+          <button class="tool-button" title="Redo" on:click={redoScribble} disabled={redoStack.length === 0}>
+            <img src={redoIcon} alt="redo" />
+          </button>
+        </div>
         <div class="canvas-container">
           <canvas
             bind:this={canvasElement}
             width={CANVAS_WIDTH}
             height={CANVAS_HEIGHT}
-            class="border border-surface-300 rounded"
+            class="border border-surface-300 rounded scribble-canvas"
+            on:pointerdown={onPointerDown}
+            on:pointermove={onPointerMove}
+            on:pointerup={onPointerUp}
+            on:pointercancel={onPointerUp}
           />
         </div>
       </div>
@@ -242,6 +399,67 @@
   canvas {
     max-width: 100%;
     max-height: 100%;
+  }
+
+  .scribble-canvas {
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  .scribble-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .scribble-label {
+    font-family: '源暎エムゴ';
+    font-size: 14px;
+    color: rgb(var(--color-primary-500));
+    margin-right: 4px;
+  }
+
+  .color-swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid rgb(var(--color-surface-300));
+  }
+
+  .color-swatch.selected {
+    outline: 3px solid rgb(var(--color-primary-500));
+    outline-offset: 2px;
+  }
+
+  .tool-button {
+    width: 32px;
+    height: 32px;
+    padding: 4px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+  }
+
+  .tool-button img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .tool-button.selected {
+    border-color: rgb(var(--color-primary-500));
+    background-color: rgb(var(--color-primary-100));
+  }
+
+  .tool-button:disabled {
+    opacity: 0.3;
+  }
+
+  .toolbar-separator {
+    width: 1px;
+    height: 24px;
+    background-color: rgb(var(--color-surface-300));
+    margin: 0 4px;
   }
   
   .footer-content {
