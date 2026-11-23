@@ -78,6 +78,10 @@ export const ImagingModelSchema = z.enum([
   "ideogram/v4.5/low",
   "ideogram/v4.5/medium",
   "ideogram/v4.5/high",
+  "ideogram/v4.6/very_low",
+  "ideogram/v4.6/low",
+  "ideogram/v4.6/medium",
+  "ideogram/v4.6/high",
 ]);
 export type ImagingModel = z.infer<typeof ImagingModelSchema>;
 

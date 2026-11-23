@@ -109,6 +109,12 @@ const COST_SPEC: Record<ImagingModel, CostSpec> = {
     "ideogram/v4.5/low": { kind: 'fixed', value: 5 },
     "ideogram/v4.5/medium": { kind: 'fixed', value: 9 },
     "ideogram/v4.5/high": { kind: 'fixed', value: 33 },
+    // Ideogram v4.6（1枚固定、2K以下に制限して運用。T2IとEditで価格が異なるので高い方=Editに合わせる）
+    // very_low $0.008, low $0.03, medium $0.06, high $0.22(Edit)/$0.10(T2I)
+    "ideogram/v4.6/very_low": { kind: 'fixed', value: 1 },
+    "ideogram/v4.6/low": { kind: 'fixed', value: 5 },
+    "ideogram/v4.6/medium": { kind: 'fixed', value: 9 },
+    "ideogram/v4.6/high": { kind: 'fixed', value: 33 },
 };
 
 // 互換のための内部ヘルパ（アスペクト比からピクセル数を推定）

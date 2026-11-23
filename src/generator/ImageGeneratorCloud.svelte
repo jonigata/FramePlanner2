@@ -26,7 +26,7 @@
   import clipboardIcon from '../assets/clipboard.webp';
   import FeathralCost from '../utils/FeathralCost.svelte';
 
-  import { getSupportedSizesForMode } from '../utils/feathralImaging';
+  import { getSupportedSizesForMode, fitSizeToMaxArea } from '../utils/feathralImaging';
   import { findClosestSize, calculateAspectPreservingSize, type SizePair } from '../lib/layeredCanvas/tools/imageUtil';
 
   export let busy: boolean;
@@ -116,7 +116,7 @@
     } else {
       const maxLong = Math.round(autoSizeBase * 1.5);
       const minShort = Math.round(autoSizeBase * 0.5);
-      const result = calculateAspectPreservingSize(target, autoSizeBase, 128, maxLong, minShort);
+      const result = fitSizeToMaxArea(calculateAspectPreservingSize(target, autoSizeBase, 128, maxLong, minShort), model, 128);
       width = result.width;
       height = result.height;
     }

@@ -283,7 +283,7 @@ async function generateFrameImage(imagingContext: ImagingContext, postfix: strin
     const base = imagingContext.autoSizeBase ?? 1024;
     const imageSize = supportedSizes && supportedSizes.length > 0
       ? findClosestSize(targetSize, [...supportedSizes], 0.7)
-      : calculateAspectPreservingSize(targetSize, base, 64, Math.round(base * 2), Math.round(base * 0.5));
+      : fitSizeToMaxArea(calculateAspectPreservingSize(targetSize, base, 64, Math.round(base * 2), Math.round(base * 0.5)), model, 64);
 
     // fitParams: メディアロード後にフィッティングするためのパラメータ
     const fitParams = {
@@ -344,7 +344,7 @@ function calculateGPTCost(mode: Mode): number {
  *   - max>0: 編集モードで使用可能（参照画像を受け取れる）
  * timeFactor: 生成時間の推定係数（プログレスバー用、大きいほど遅い）
  */
-export type ModeOption = { readonly value: ImagingModel; readonly name: string; readonly uiType: ImagingProvider; readonly textedit: boolean; readonly refRange: { readonly min: number; readonly max: number }; readonly timeFactor: number; readonly pageImaging: boolean; readonly supportedSizes?: readonly SizePair[]; readonly sizeRange?: { readonly min: number; readonly max: number } };
+export type ModeOption = { readonly value: ImagingModel; readonly name: string; readonly uiType: ImagingProvider; readonly textedit: boolean; readonly refRange: { readonly min: number; readonly max: number }; readonly timeFactor: number; readonly pageImaging: boolean; readonly supportedSizes?: readonly SizePair[]; readonly sizeRange?: { readonly min: number; readonly max: number }; readonly maxArea?: number };
 
 // 階層構造用の型定義（再帰的）
 export type ModeTreeItem = ModeOption | ModeGroup;
@@ -395,15 +395,15 @@ export const modeOptionsTree: readonly ModeTreeItem[] = [
   // Ideogram（T2I専用）: 品質不十分のためUI封印（enum/バックエンドは維持）
   // { value: 'ideogram/v4/instant', name: 'Ideogram V4 Instant', uiType: 'flux', textedit: false, refRange: { min: 0, max: 0 }, timeFactor: 5, pageImaging: false, sizeRange: { min: 512, max: 2048 } },
   // { value: 'ideogram/v4/fast', name: 'Ideogram V4 Fast', uiType: 'flux', textedit: false, refRange: { min: 0, max: 0 }, timeFactor: 5, pageImaging: false, sizeRange: { min: 512, max: 2048 } },
-  // Ideogram V4.5 グループ（very_lowはEdit専用、参照画像は元画像1枚+参照4枚）
+  // Ideogram V4.6 グループ（T2I/Edit両対応、参照画像は元画像1枚+参照4枚。2048超は4K価格になるのでUIで2048まで）
   {
-    groupId: 'ideogram-v4.5',
-    groupName: 'Ideogram V4.5',
+    groupId: 'ideogram-v4.6',
+    groupName: 'Ideogram V4.6',
     children: [
-      { value: 'ideogram/v4.5/very_low', name: 'Ideogram V4.5 Very Low', uiType: 'flux', textedit: true, refRange: { min: 1, max: 5 }, timeFactor: 8, pageImaging: true, supportedSizes: IDEOGRAM_V45_SIZES },
-      { value: 'ideogram/v4.5/low', name: 'Ideogram V4.5 Low', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 10, pageImaging: true, supportedSizes: IDEOGRAM_V45_SIZES },
-      { value: 'ideogram/v4.5/medium', name: 'Ideogram V4.5 Medium', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 15, pageImaging: true, supportedSizes: IDEOGRAM_V45_SIZES },
-      { value: 'ideogram/v4.5/high', name: 'Ideogram V4.5 High', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 30, pageImaging: true, supportedSizes: IDEOGRAM_V45_SIZES },
+      { value: 'ideogram/v4.6/very_low', name: 'Ideogram V4.6 Very Low', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 8, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048 },
+      { value: 'ideogram/v4.6/low', name: 'Ideogram V4.6 Low', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 10, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048 },
+      { value: 'ideogram/v4.6/medium', name: 'Ideogram V4.6 Medium', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048 },
+      { value: 'ideogram/v4.6/high', name: 'Ideogram V4.6 High', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 30, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048 },
     ] as const,
   },
   // Qwen
@@ -438,6 +438,17 @@ export const modeOptionsTree: readonly ModeTreeItem[] = [
     groupId: 'legacy',
     groupName: 'レガシー',
     children: [
+      // Ideogram V4.5 サブグループ（very_lowはEdit専用、参照画像は元画像1枚+参照4枚）
+      {
+        groupId: 'ideogram-v4.5',
+        groupName: 'Ideogram V4.5',
+        children: [
+          { value: 'ideogram/v4.5/very_low', name: 'Ideogram V4.5 Very Low', uiType: 'flux', textedit: true, refRange: { min: 1, max: 5 }, timeFactor: 8, pageImaging: true, supportedSizes: IDEOGRAM_V45_SIZES },
+          { value: 'ideogram/v4.5/low', name: 'Ideogram V4.5 Low', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 10, pageImaging: true, supportedSizes: IDEOGRAM_V45_SIZES },
+          { value: 'ideogram/v4.5/medium', name: 'Ideogram V4.5 Medium', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 15, pageImaging: true, supportedSizes: IDEOGRAM_V45_SIZES },
+          { value: 'ideogram/v4.5/high', name: 'Ideogram V4.5 High', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 30, pageImaging: true, supportedSizes: IDEOGRAM_V45_SIZES },
+        ] as const,
+      },
       // GPT-image-2.5 Flare サブグループ
       {
         groupId: 'gpt-image-2.5-flare',
@@ -573,6 +584,20 @@ export function getSupportedSizesForMode(model: ImagingModel): readonly SizePair
 
 export function getSizeRangeForMode(model: ImagingModel): { min: number; max: number } {
   return modeOptions.find(o => o.value === model)?.sizeRange ?? { min: 512, max: 1536 };
+}
+
+/**
+ * 自動サイズ計算の結果がモードの最大面積(maxArea)を超える場合、アスペクト比を保ってunit単位で縮める
+ * maxArea未指定のモードはそのまま返す
+ */
+export function fitSizeToMaxArea(size: SizePair, model: ImagingModel, unit: number): SizePair {
+  const maxArea = modeOptions.find(o => o.value === model)?.maxArea;
+  if (!maxArea || size.width * size.height <= maxArea) return size;
+  const scale = Math.sqrt(maxArea / (size.width * size.height));
+  return {
+    width: Math.max(unit, Math.floor(size.width * scale / unit) * unit),
+    height: Math.max(unit, Math.floor(size.height * scale / unit) * unit),
+  };
 }
 
 /**
