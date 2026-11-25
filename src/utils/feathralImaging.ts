@@ -283,7 +283,7 @@ async function generateFrameImage(imagingContext: ImagingContext, postfix: strin
     const base = imagingContext.autoSizeBase ?? 1024;
     const imageSize = supportedSizes && supportedSizes.length > 0
       ? findClosestSize(targetSize, [...supportedSizes], 0.7)
-      : fitSizeToMaxArea(calculateAspectPreservingSize(targetSize, base, 64, Math.round(base * 2), Math.round(base * 0.5)), model, 64);
+      : fitSizeToMode(calculateAspectPreservingSize(targetSize, base, 64, Math.round(base * 2), Math.round(base * 0.5)), model);
 
     // fitParams: メディアロード後にフィッティングするためのパラメータ
     const fitParams = {
@@ -344,7 +344,7 @@ function calculateGPTCost(mode: Mode): number {
  *   - max>0: 編集モードで使用可能（参照画像を受け取れる）
  * timeFactor: 生成時間の推定係数（プログレスバー用、大きいほど遅い）
  */
-export type ModeOption = { readonly value: ImagingModel; readonly name: string; readonly uiType: ImagingProvider; readonly textedit: boolean; readonly refRange: { readonly min: number; readonly max: number }; readonly timeFactor: number; readonly pageImaging: boolean; readonly supportedSizes?: readonly SizePair[]; readonly sizeRange?: { readonly min: number; readonly max: number }; readonly maxArea?: number };
+export type ModeOption = { readonly value: ImagingModel; readonly name: string; readonly uiType: ImagingProvider; readonly textedit: boolean; readonly refRange: { readonly min: number; readonly max: number }; readonly timeFactor: number; readonly pageImaging: boolean; readonly supportedSizes?: readonly SizePair[]; readonly sizeRange?: { readonly min: number; readonly max: number }; readonly maxArea?: number; readonly sizeUnit?: number };
 
 // 階層構造用の型定義（再帰的）
 export type ModeTreeItem = ModeOption | ModeGroup;
@@ -400,10 +400,10 @@ export const modeOptionsTree: readonly ModeTreeItem[] = [
     groupId: 'ideogram-v4.6',
     groupName: 'Ideogram V4.6',
     children: [
-      { value: 'ideogram/v4.6/very_low', name: 'Ideogram V4.6 Very Low', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 8, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048 },
-      { value: 'ideogram/v4.6/low', name: 'Ideogram V4.6 Low', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 10, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048 },
-      { value: 'ideogram/v4.6/medium', name: 'Ideogram V4.6 Medium', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048 },
-      { value: 'ideogram/v4.6/high', name: 'Ideogram V4.6 High', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 30, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048 },
+      { value: 'ideogram/v4.6/very_low', name: 'Ideogram V4.6 Very Low', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 8, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048, sizeUnit: 32 },
+      { value: 'ideogram/v4.6/low', name: 'Ideogram V4.6 Low', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 10, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048, sizeUnit: 32 },
+      { value: 'ideogram/v4.6/medium', name: 'Ideogram V4.6 Medium', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 15, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048, sizeUnit: 32 },
+      { value: 'ideogram/v4.6/high', name: 'Ideogram V4.6 High', uiType: 'flux', textedit: true, refRange: { min: 0, max: 5 }, timeFactor: 30, pageImaging: true, sizeRange: { min: 512, max: 2048 }, maxArea: 2048 * 2048, sizeUnit: 32 },
     ] as const,
   },
   // Qwen
@@ -587,13 +587,17 @@ export function getSizeRangeForMode(model: ImagingModel): { min: number; max: nu
 }
 
 /**
- * 自動サイズ計算の結果がモードの最大面積(maxArea)を超える場合、アスペクト比を保ってunit単位で縮める
- * maxArea未指定のモードはそのまま返す
+ * 自動決定したサイズをモードの制約に合わせる（UI側でAPIに送る前に使う）
+ * - maxArea: 超える場合はアスペクト比を保って縮める
+ * - sizeUnit: 各辺をその倍数に切り下げる（例: Ideogram V4.6は32の倍数必須）
+ * 制約のないモードはそのまま返す
  */
-export function fitSizeToMaxArea(size: SizePair, model: ImagingModel, unit: number): SizePair {
-  const maxArea = modeOptions.find(o => o.value === model)?.maxArea;
-  if (!maxArea || size.width * size.height <= maxArea) return size;
-  const scale = Math.sqrt(maxArea / (size.width * size.height));
+export function fitSizeToMode(size: SizePair, model: ImagingModel): SizePair {
+  const option = modeOptions.find(o => o.value === model);
+  const maxArea = option?.maxArea;
+  const unit = option?.sizeUnit ?? 1;
+  const scale = maxArea ? Math.min(1, Math.sqrt(maxArea / (size.width * size.height))) : 1;
+  if (scale === 1 && unit === 1) return size;
   return {
     width: Math.max(unit, Math.floor(size.width * scale / unit) * unit),
     height: Math.max(unit, Math.floor(size.height * scale / unit) * unit),
@@ -602,7 +606,7 @@ export function fitSizeToMaxArea(size: SizePair, model: ImagingModel, unit: numb
 
 /**
  * 指定モードの対応サイズから最も近いサイズを選択する
- * 対応サイズが定義されていない場合は元のサイズをそのまま返す
+ * 対応サイズが定義されていない場合は元のサイズをモードの制約(fitSizeToMode)に合わせて返す
  * @param targetSize 目標サイズ
  * @param mode イメージングモード
  * @param aspectWeight アスペクト比の重み（デフォルト0.7）
@@ -615,7 +619,7 @@ export function selectClosestSupportedSize(
 ): SizePair {
   const supportedSizes = getSupportedSizesForMode(model);
   if (!supportedSizes || supportedSizes.length === 0) {
-    return targetSize;
+    return fitSizeToMode(targetSize, model);
   }
   return findClosestSize(targetSize, [...supportedSizes], aspectWeight);
 }
