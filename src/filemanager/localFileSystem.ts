@@ -7,6 +7,8 @@ import { makeSpecialFolders } from './specialFolders.js';
 import { BrowserMediaConverter } from '../lib/filesystem/mediaConverter.js';
 
 export async function buildFileSystem(handle: FileSystemDirectoryHandle): Promise<FileSystem> {
+  // 各段階をログに残す(どこかで返ってこなくなったとき、最後のログで箇所を特定できる)
+  console.log("FSAFileSystem initialize:1 (blob store)");
   // PersistenceProviderの生成とDirectoryHandleのセット
   const persistenceProvider = new FSAFilePersistenceProvider(handle);
 
@@ -15,15 +17,18 @@ export async function buildFileSystem(handle: FileSystemDirectoryHandle): Promis
   await blobStore.open(handle);
 
   // FSAFileSystem生成
+  console.log("FSAFileSystem initialize:2 (database)");
   const sqlite = new SqlJsAdapter(persistenceProvider, wasmUrl);
   const mediaConverter = new BrowserMediaConverter();
   const fs = new FSAFileSystem(sqlite, blobStore, mediaConverter);
   await fs.open();
 
+  console.log("FSAFileSystem initialize:3 (special folders)");
   await fs.withoutPersist(async () => {
     await makeSpecialFolders(fs);
   });
 
+  console.log("FSAFileSystem の初期化に成功しました。");
   return fs;
 }
 

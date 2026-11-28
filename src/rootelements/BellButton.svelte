@@ -5,9 +5,11 @@
   import bellIcon from '../assets/bell.webp';
   import { gadgetFileSystem } from '../filemanager/fileManagerStore';
   import { _ } from 'svelte-i18n';
+  import { toastStore } from '@skeletonlabs/skeleton';
 
   async function callFairy() {
     if (!$gadgetFileSystem) {
+      toastStore.trigger({ message: $_('messages.storageNotReady'), timeout: 5000 });
       return;
     }
 

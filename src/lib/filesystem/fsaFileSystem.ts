@@ -49,6 +49,10 @@ async function serializeBlobs(obj: any, mediaConverter: MediaConverter): Promise
   return obj;
 }
 
+function isNotFoundError(e: unknown): boolean {
+  return e instanceof DOMException && e.name === 'NotFoundError';
+}
+
 export class FSAFilePersistenceProvider implements FilePersistenceProvider {
   private dirHandle: FileSystemDirectoryHandle;
 
@@ -56,13 +60,16 @@ export class FSAFilePersistenceProvider implements FilePersistenceProvider {
     this.dirHandle = dirHandle;
   }
 
+  // nullを返すのは「存在しない」場合のみ。権限切れやロックなどで読めない場合は例外を伝播する
+  // (握りつぶすと、呼び出し側が既存ストレージを新規扱いして上書きしてしまう)
   async readFile(name: string): Promise<Uint8Array | null> {
     try {
       const fileHandle = await this.dirHandle.getFileHandle(name, { create: false });
       const file = await fileHandle.getFile();
       return new Uint8Array(await file.arrayBuffer());
-    } catch {
-      return null;
+    } catch (e) {
+      if (isNotFoundError(e)) { return null; }
+      throw e;
     }
   }
 
@@ -85,8 +92,9 @@ export class FSAFilePersistenceProvider implements FilePersistenceProvider {
       const fileHandle = await this.dirHandle.getFileHandle(name, { create: false });
       const file = await fileHandle.getFile();
       return await file.text();
-    } catch {
-      return null;
+    } catch (e) {
+      if (isNotFoundError(e)) { return null; }
+      throw e;
     }
   }
 

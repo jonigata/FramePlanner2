@@ -65,6 +65,7 @@
     "saveFolder": "Save Folder",
     "selectFolderDescription": "Select a folder to save data. If the previously selected folder is not visible, select the same location again to restore it.",
     "unlinkStorageDirectory": "Unlink Storage Directory",
+    "connectingLocalStorage": "Connecting to the storage directory. If it never connects, unlink it and select the folder again (unlinking does not delete the data in the folder).",
     "unlinkStorageConfirm": "Unlink Save Folder",
     "unlinkStorageMessage": "Unlink the save folder?\\n※After unlinking, you can reuse it by selecting the same location again",
     "unlinkButton": "Unlink",
@@ -109,6 +110,7 @@
     "cloudConnectionFailed": "Failed to connect to cloud storage",
     "cloudFileLoadingMessage": "Loading cloud files may<br/>take some time",
     "localStorageConnectionFailed": "Failed to connect to local storage. Please reconnect.",
+    "gadgetStorageFallback": "Could not connect to the local storage selected for auxiliary data (materials, etc.). Browser storage is used temporarily.",
     "fileLoadFailed": "Failed to load file. Reloading...",
     "cloudFileCannotOpenDirectly": "Cloud files cannot be opened directly<br/>Please copy to local first",
     "markedPagesCopied": "Marked pages<br/>copied",
@@ -137,6 +139,7 @@
     "noFilesToMerge": "No files in folder"
   },
   "messages": {
+    "storageNotReady": "Storage is not ready yet. If this persists, please reload the page.",
     "copiedToClipboard": "Copied to clipboard",
     "browserStorageImportantNotice": "※Important notice about browser storage",
     "dataLossWarning": "This area may be lost if the browser performs a \"Clear Site Data\" operation or when your local machine runs out of disk space.\n\nBrowsers often delete data they deem unnecessary when they anticipate insufficient disk space, so there is usually no prior warning, and the amount of storage FramePlanner uses is not the deciding factor—making the situation easy to misunderstand.\n\nPlease operate with ample free disk capacity. We also recommend moving important files to \"Local Storage\" or \"Cloud Storage\", and making a habit of backing up via \"Dump\".",

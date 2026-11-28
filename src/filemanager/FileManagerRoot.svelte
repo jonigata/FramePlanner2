@@ -59,24 +59,78 @@
   let storageFolder: FileSystemDirectoryHandle | null = null;
   $: storageFolderName = (storageFolder as FileSystemDirectoryHandle | null)?.name;
 
+  // 補助データ(素材集など)の保存場所。nullの間は$gadgetFileSystemもnullで、素材集などは開けない
   let gadgetStorage: 'local' | 'fsa' | null = null;
+  const gadgetFsaTimeoutMs = 10000;
   $: onGadgetStorageChanged(gadgetStorage);
-  async function onGadgetStorageChanged(gs: 'local' | 'fsa' | null) {
+  function onGadgetStorageChanged(gs: 'local' | 'fsa' | null) {
     console.log("gadgetStorage changed", gs);
     if (gs == null) { return; }
-    if (gs === 'fsa') {
-      if (fsaFileSystem) {
-        $gadgetFileSystem = fsaFileSystem;
-      } else {
-        console.warn("fsaFileSystem is lost");
-        $gadgetFileSystem = localFileSystem;
-        gs = 'local'; // ここでfsaFileSystemがない場合はlocalに戻す
-      }
+    if (gs === 'fsa' && fsaFileSystem) {
+      $gadgetFileSystem = fsaFileSystem;
     } else {
+      // fsaが指定されているのに接続できていない場合は一時的にlocalで代用する
+      // (設定は書き換えない。次回接続できればfsaに戻る)
+      if (gs === 'fsa') { console.warn("fsaFileSystem is lost"); }
       $gadgetFileSystem = localFileSystem;
     }
-    const pref = createPreference<GadgetStorePreference | null>("gadgetStore", "current");
-    await pref.set({ store: gs });
+  }
+
+  async function saveGadgetStorage(gs: 'local' | 'fsa') {
+    try {
+      const pref = createPreference<GadgetStorePreference | null>("gadgetStore", "current");
+      await pref.set({ store: gs });
+    } catch (e) {
+      console.error("Failed to save gadget storage preference:", e);
+    }
+  }
+
+  async function loadGadgetStorage(): Promise<'local' | 'fsa'> {
+    try {
+      const pref = createPreference<GadgetStorePreference | null>("gadgetStore", "current");
+      const gadgetStore = await pref.get();
+      console.log("###### gadgetStorage", gadgetStore);
+      return gadgetStore?.store ?? 'local';
+    } catch (e) {
+      console.error("Failed to load gadget storage preference:", e);
+      return 'local';
+    }
+  }
+
+  // 失敗しても必ず$fsaStateを確定させる('uncertain'のまま残さない)
+  async function initFsaFileSystem(): Promise<void> {
+    let fileSystemPreference: FileSystemPreference | null = null;
+    try {
+      const pref = createPreference<FileSystemPreference | null>("filesystem", "current");
+      fileSystemPreference = await pref.getOrDefault(null);
+      console.log("###### fileSystemPreference", fileSystemPreference);
+    } catch (e) {
+      console.error("Failed to load filesystem preference:", e);
+    }
+    await buildFsaFileSystem(fileSystemPreference);
+  }
+
+  // どの経路でも必ずgadgetStorageを確定させる。確定しないと素材集などが無反応になる
+  async function initGadgetStorage(fsaReady: Promise<void>) {
+    const preferred = await withTimeout(loadGadgetStorage(), gadgetFsaTimeoutMs, 'local');
+    if (preferred === 'fsa') {
+      const timedOut = await withTimeout(fsaReady.then(() => false), gadgetFsaTimeoutMs, true);
+      if (!fsaFileSystem) {
+        toastStore.trigger({ message: $_('fileManager.gadgetStorageFallback'), timeout: 8000 });
+        if (timedOut) {
+          // 遅れて接続できた場合は本来の保存場所に切り替える
+          fsaReady.then(() => onGadgetStorageChanged(gadgetStorage));
+        }
+      }
+    }
+    gadgetStorage = preferred;
+  }
+
+  function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+    return Promise.race([
+      promise,
+      new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+    ]);
   }
 
 
@@ -135,16 +189,24 @@
     }
   }
 
+  // 接続処理が返ってこないまま解除・再選択された場合に、遅れて届いた結果を捨てるための世代番号
+  let fsaBuildGeneration = 0;
+
   async function buildFsaFileSystem(pref: FileSystemPreference | null) {
     if (!pref) { $fsaState = 'unlinked'; return; } 
+    const generation = ++fsaBuildGeneration;
     try {
-      fsaFileSystem = await buildLocalFileSystem(pref.handle);
-      fsaFolders = await getRootFolders(fsaFileSystem);
+      const fs = await buildLocalFileSystem(pref.handle);
+      const folders = await getRootFolders(fs);
+      if (generation !== fsaBuildGeneration) { return; }
+      fsaFileSystem = fs;
+      fsaFolders = folders;
       storageFolder = pref.handle;
       $fsaState = 'linked';
     }
     catch(e) {
       console.error(e);
+      if (generation !== fsaBuildGeneration) { return; }
       $fsaState = 'unlinked';
     }
   }
@@ -535,6 +597,7 @@
       const pref = createPreference<FileSystemPreference | null>("filesystem", "current");
       let fileSystemPreference = await pref.getOrDefault(null);
 
+      fsaBuildGeneration++;
       fsaFileSystem = await buildLocalFileSystem(fileSystemPreference!.handle);
       fsaFolders = await getRootFolders(fsaFileSystem);
       storageFolder = fileSystemPreference!.handle;
@@ -553,7 +616,12 @@
 
     const pref = createPreference<FileSystemPreference | null>("filesystem", "current");
     pref.set(null);
+    fsaBuildGeneration++;
     $fsaState = 'unlinked';
+    if (gadgetStorage === 'fsa') {
+      gadgetStorage = 'local';
+      await saveGadgetStorage('local');
+    }
   }
 
   onMount(async () => {
@@ -561,16 +629,7 @@
     localFolders = await getRootFolders(localFileSystem);
     localState.set('linked');
 
-    const pref = createPreference<FileSystemPreference | null>("filesystem", "current");
-    let fileSystemPreference = await pref.getOrDefault(null);
-    console.log("###### fileSystemPreference", fileSystemPreference);
-    // fileSystemPreference = null;
-    await buildFsaFileSystem(fileSystemPreference);
-
-    const pref2 = createPreference<GadgetStorePreference | null>("gadgetStore", "current");
-    const gadgetStore = await pref2.getOrDefault(null);
-    gadgetStorage = gadgetStore?.store ?? 'local';
-    console.log("###### gadgetStorage", gadgetStore);
+    await initGadgetStorage(initFsaFileSystem());
   });
 
 </script>
@@ -714,9 +773,13 @@
           <button class="btn-sm w-32 variant-filled"  on:click={() => undump(fsaFileSystem)}>{$_('storage.restore')}</button>
         </div>
       {:else}
-        <p>
-          <button class="btn-sm w-48 variant-filled">{$_('storage.unlinkStorageDirectory')}</button>
-        </p>
+        <!-- 接続処理中。返ってこない場合に備えて解除できるようにしておく -->
+        <p>{$_('storage.connectingLocalStorage')}</p>
+        <div class="flex flex-row ml-8 items-center gap-4">
+          <button class="btn-sm w-48 variant-filled" on:click={unlinkStorageDirectory}>
+            {$_('storage.unlinkStorageDirectory')}
+          </button>
+        </div>
       {/if}
 
       <h2>{$_('storage.cloudStorage')}</h2>
@@ -755,8 +818,8 @@
         <p>フキダシシェイプ、素材ギャラリー、役者名簿などの保存場所を指定してください。</p>
         <div class="radio-box hbox">
           <RadioGroup active="variant-filled-primary" hover="hover:variant-soft-primary">
-            <RadioItem bind:group={gadgetStorage} name="gadget-storage" value={'local'}><span class="radio-text">ブラウザ</span></RadioItem>
-            <RadioItem bind:group={gadgetStorage} name="gadget-storage" value={'fsa'}><span class="radio-text">ローカル</span></RadioItem>
+            <RadioItem bind:group={gadgetStorage} name="gadget-storage" value={'local'} on:change={() => saveGadgetStorage('local')}><span class="radio-text">ブラウザ</span></RadioItem>
+            <RadioItem bind:group={gadgetStorage} name="gadget-storage" value={'fsa'} on:change={() => saveGadgetStorage('fsa')}><span class="radio-text">ローカル</span></RadioItem>
           </RadioGroup>
         </div>
       {/if}

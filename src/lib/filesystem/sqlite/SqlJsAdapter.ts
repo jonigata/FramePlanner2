@@ -33,48 +33,46 @@ export class SqlJsAdapter {
     this.wasmUrl = wasmUrl;
   }
 
-  // open: バージョンファイルとDBファイルが揃っていなければ初期化
+  // open: バージョンファイルがなければ新規作成、あれば既存DBを読み込む
+  // 「存在しない」と「読めない」を区別すること。読めないだけの既存ストレージを
+  // 新規扱いすると、空のDBで上書きして中身が消えたように見えてしまう
   async open(): Promise<void> {
     this.SQL = await initSqlJs(
       { locateFile: () => this.wasmUrl }
     );
 
-    // versionファイルを読む。なければ初期化（両方作成）
-    let version: number;
-    let versionExists = false;
-    try {
-      version = await this._readVersion();
-      versionExists = true;
-    } catch {
-      version = 1;
-      versionExists = false;
-    }
-    const dbFileName = this.dbFilePrefix + version;
-    let dbFileData: Uint8Array | null = null;
-    try {
-      dbFileData = await this.persistence.readFile(dbFileName);
-    } catch {
-      dbFileData = null;
-    }
+    // 読み取り失敗(権限・ロックなど)は例外として伝播する。nullは「存在しない」のみ
+    const versionText = await this.persistence.readText(this.versionFileName);
 
-    if (versionExists && dbFileData) {
-      this.db = new (this.SQL!).Database(dbFileData);
-      this.version = version;
-      // スキーマバージョン取得
-      this.schemaVersion = this._getSchemaVersion();
-      // スキーママイグレーション入口
-      await this._migrateSchemaIfNeeded();
-    } else {
-      // 初期化: version=1, 両ファイル作成
+    if (versionText == null) {
+      // 新規作成。DBファイルを先に書く(versionだけ存在する状態を作らないため)
       this.db = new (this.SQL!).Database();
       this._initSchema();
       this.schemaVersion = this._getSchemaVersion();
-      await this._writeVersion(1);
       assert(this.db, 'DB not initialized');
       const data = this.db.export();
       await this.persistence.writeFile(this.dbFilePrefix + '1', data);
+      await this._writeVersion(1);
       this.version = 1;
+      return;
     }
+
+    const version = parseInt(versionText.trim(), 10);
+    if (isNaN(version) || version < 1) {
+      throw new Error(`Invalid version file: "${versionText}"`);
+    }
+    const dbFileName = this.dbFilePrefix + version;
+    const dbFileData = await this.persistence.readFile(dbFileName);
+    if (!dbFileData) {
+      throw new Error(`DB file not found: ${dbFileName}`);
+    }
+
+    this.db = new (this.SQL!).Database(dbFileData);
+    this.version = version;
+    // スキーマバージョン取得
+    this.schemaVersion = this._getSchemaVersion();
+    // スキーママイグレーション入口
+    await this._migrateSchemaIfNeeded();
   }
 
   // バージョンファイルを読む
