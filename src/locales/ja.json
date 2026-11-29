@@ -66,6 +66,8 @@
     "selectFolderDescription": "データを保存するフォルダを指定してください。前回指定したフォルダが見えていない場合、同じ場所を指定すれば復活します。",
     "unlinkStorageDirectory": "保存ディレクトリの解除",
     "connectingLocalStorage": "保存ディレクトリに接続中です。いつまでも接続できない場合は、いったん解除してから保存フォルダを指定し直してください（解除してもフォルダ内のデータは消えません）。",
+    "permissionRequired": "保存フォルダ「{folder}」へのアクセス許可が切れています。「再接続」を押して、ブラウザの確認ダイアログで許可してください。",
+    "reconnectStorageDirectory": "再接続",
     "unlinkStorageConfirm": "保存フォルダの解除",
     "unlinkStorageMessage": "保存フォルダを解除しますか？\\n※解除後、再び同じ場所を指定すれば再利用できます",
     "unlinkButton": "解除する",

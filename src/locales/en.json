@@ -66,6 +66,8 @@
     "selectFolderDescription": "Select a folder to save data. If the previously selected folder is not visible, select the same location again to restore it.",
     "unlinkStorageDirectory": "Unlink Storage Directory",
     "connectingLocalStorage": "Connecting to the storage directory. If it never connects, unlink it and select the folder again (unlinking does not delete the data in the folder).",
+    "permissionRequired": "Access permission for the storage folder \"{folder}\" has expired. Press \"Reconnect\" and allow access in the browser dialog.",
+    "reconnectStorageDirectory": "Reconnect",
     "unlinkStorageConfirm": "Unlink Save Folder",
     "unlinkStorageMessage": "Unlink the save folder?\\n※After unlinking, you can reuse it by selecting the same location again",
     "unlinkButton": "Unlink",

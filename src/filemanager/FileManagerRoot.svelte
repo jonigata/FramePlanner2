@@ -40,7 +40,8 @@
     trash: EmbodiedEntry;
   }
 
-  type StorageState = 'uncertain' | 'linked' | 'unlinked';
+  // 'permission-required'はfsa専用: フォルダは覚えているが、ブラウザのアクセス許可が切れている
+  type StorageState = 'uncertain' | 'linked' | 'unlinked' | 'permission-required';
 
   let localFolders: RootFolders;
   let localState: Writable<StorageState> = writable('uncertain'); // waitForChangeで使うのでWritable
@@ -189,6 +190,36 @@
     }
   }
 
+  const fsaPermissionTimeoutMs = 5000;
+
+  async function queryFsaPermission(handle: FileSystemDirectoryHandle): Promise<string> {
+    const h = handle as any; // queryPermissionは標準の型定義にない
+    if (typeof h.queryPermission !== 'function') { return 'granted'; }
+    return await h.queryPermission({ mode: 'readwrite' });
+  }
+
+  // ユーザー操作(クリック)から呼ぶこと。ブラウザが許可ダイアログを出す
+  async function reconnectStorageDirectory() {
+    const handle = storageFolder as any;
+    if (!handle) { return; }
+    try {
+      const permission = typeof handle.requestPermission === 'function'
+        ? await handle.requestPermission({ mode: 'readwrite' })
+        : 'granted';
+      if (permission !== 'granted') {
+        toastStore.trigger({ message: $_('fileManager.localStorageConnectionFailed'), timeout: 3000 });
+        return;
+      }
+    } catch (e) {
+      console.error(e);
+      toastStore.trigger({ message: $_('fileManager.localStorageConnectionFailed'), timeout: 3000 });
+      return;
+    }
+    $fsaState = 'uncertain';
+    await buildFsaFileSystem({ type: 'fsa', handle });
+    onGadgetStorageChanged(gadgetStorage);
+  }
+
   // 接続処理が返ってこないまま解除・再選択された場合に、遅れて届いた結果を捨てるための世代番号
   let fsaBuildGeneration = 0;
 
@@ -196,6 +227,16 @@
     if (!pref) { $fsaState = 'unlinked'; return; } 
     const generation = ++fsaBuildGeneration;
     try {
+      // 許可が切れたハンドルに触ると、Chromeによっては例外にならず返ってこないことがある。
+      // 先に許可状態だけを確認し、切れていれば触らずに再接続を促す
+      const permission = await withTimeout(queryFsaPermission(pref.handle), fsaPermissionTimeoutMs, 'unknown');
+      console.log("###### fsa permission", permission);
+      if (generation !== fsaBuildGeneration) { return; }
+      if (permission !== 'granted') {
+        storageFolder = pref.handle;
+        $fsaState = 'permission-required';
+        return;
+      }
       const fs = await buildLocalFileSystem(pref.handle);
       const folders = await getRootFolders(fs);
       if (generation !== fsaBuildGeneration) { return; }
@@ -296,7 +337,7 @@
           }
           if (currentFileInfo.fileSystem === 'fsa') {
             await waitForChange(fsaState, s => s!= 'uncertain');
-            if ($fsaState === 'unlinked') {
+            if ($fsaState !== 'linked') {
               // TODO: リロードしちゃうので無意味
               toastStore.trigger({ message: $_('fileManager.localStorageConnectionFailed'), timeout: 3000 });
             }
@@ -771,6 +812,16 @@
         <div class="flex flex-row gap-2 items-center justify-center p-2">
           <button class="btn-sm w-32 variant-filled"  on:click={() => dump(fsaFileSystem)}>{$_('storage.dump')}</button>
           <button class="btn-sm w-32 variant-filled"  on:click={() => undump(fsaFileSystem)}>{$_('storage.restore')}</button>
+        </div>
+      {:else if $fsaState == 'permission-required'}
+        <p>{$_('storage.permissionRequired', { values: { folder: storageFolderName ?? '' } })}</p>
+        <div class="flex flex-row ml-8 items-center gap-4">
+          <button class="btn-sm w-48 variant-filled" on:click={reconnectStorageDirectory}>
+            {$_('storage.reconnectStorageDirectory')}
+          </button>
+          <button class="btn-sm w-48 variant-filled" on:click={unlinkStorageDirectory}>
+            {$_('storage.unlinkStorageDirectory')}
+          </button>
         </div>
       {:else}
         <!-- 接続処理中。返ってこない場合に備えて解除できるようにしておく -->
