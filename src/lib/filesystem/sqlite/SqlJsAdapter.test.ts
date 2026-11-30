@@ -112,4 +112,19 @@ describe('SqlJsAdapter', () => {
     row = await adapter.selectOne('SELECT * FROM tx WHERE id = ?', ['t2']);
     expect(row).toBeNull();
   });
+  it('transaction/persist: 並行呼び出しでも衝突せず直列化される', async () => {
+    await adapter.open();
+    const work = async (n: number) => {
+      await adapter.transaction(async () => {
+        const rows = await adapter.select('SELECT COUNT(*) AS c FROM nodes');
+        await adapter.run('INSERT INTO nodes(id, type, attributes) VALUES (?, ?, ?)', [`n${n}-${rows[0].c}`, 'file', '{}']);
+      });
+      await adapter.persist();
+    };
+    await Promise.all([0, 1, 2, 3, 4].map(work));
+    const rows = await adapter.select('SELECT * FROM nodes');
+    expect(rows.length).toBe(5);
+    expect(persistence.texts['filesystem.version']).toBe('6');
+    expect(Object.keys(persistence.files)).toEqual(['filesystem.db.6']);
+  });
 });

@@ -28,6 +28,18 @@ export class SqlJsAdapter {
 
   private wasmUrl: string;
 
+  // transaction / persist の排他ロック。
+  // 非同期の呼び出しが並行すると(複数ファイルのドロップ等)、マイクロタスク境界で
+  // 別の BEGIN が割り込んで "cannot start a transaction within a transaction" になる。
+  // persist も this.version 更新前に並走すると同じ版番号で書き込み合う。
+  private lock: Promise<unknown> = Promise.resolve();
+
+  private exclusive<T>(f: () => Promise<T>): Promise<T> {
+    const result = this.lock.then(f);
+    this.lock = result.catch(() => {});
+    return result;
+  }
+
   constructor(persistence: FilePersistenceProvider, wasmUrl: string) {
     this.persistence = persistence;
     this.wasmUrl = wasmUrl;
@@ -163,21 +175,31 @@ export class SqlJsAdapter {
   }
 
   // トランザクション
+  // cb の中で transaction / persist を呼ぶとデッドロックするので注意
   async transaction<T>(cb: () => Promise<T>): Promise<T> {
-    assert(this.db, 'DB not initialized');
-    this.db.exec('BEGIN;');
-    try {
-      const result = await cb();
-      this.db.exec('COMMIT;');
-      return result;
-    } catch (e) {
-      this.db.exec('ROLLBACK;');
-      throw e;
-    }
+    return this.exclusive(async () => {
+      assert(this.db, 'DB not initialized');
+      this.db.exec('BEGIN;');
+      try {
+        const result = await cb();
+        this.db.exec('COMMIT;');
+        return result;
+      } catch (e) {
+        this.db.exec('ROLLBACK;');
+        throw e;
+      }
+    });
   }
 
   // DBファイルへ永続化（アトミックな二相コミット: 新→旧削除）
   async persist(): Promise<void> {
+    if (this.persistentSuspended) {
+      return;
+    }
+    return this.exclusive(() => this._persist());
+  }
+
+  private async _persist(): Promise<void> {
     if (this.persistentSuspended) {
       return;
     }
