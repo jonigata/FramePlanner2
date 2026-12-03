@@ -353,7 +353,8 @@ import { isHandledHttpError } from '../utils/edgeFunctions/edgeFunctions';
         },
         (r) => r.length > 0);
 
-      c.portrait = buildMedia(canvases[0]); // HTMLImageElement
+      // 残高不足(402)・コンテンツポリシー違反時は空配列が返る(通知は generateImage 側で済んでいる)
+      c.portrait = canvases.length > 0 ? buildMedia(canvases[0]) : null;
       notebook!.characters = notebook!.characters;
     }
     catch (e) {

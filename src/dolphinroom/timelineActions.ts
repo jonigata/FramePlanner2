@@ -126,10 +126,13 @@ export async function hydratePlaceholdersWithCanvases(params: HydrationBase & {
     }
   }
 
-  if (extras.length > 0) {
-    return [...timelineItems, ...extras];
-  }
-  return [...timelineItems];
+  // 残高不足などで返ってきた枚数が足りないとき、埋まらなかったプレースホルダーを取り除く
+  const remaining = removeMediaItems({
+    timelineItems,
+    targets: placeholders.slice(canvases.length),
+    objectUrls,
+  });
+  return [...remaining, ...extras];
 }
 
 export async function hydratePlaceholdersWithVideos(params: HydrationBase & {
