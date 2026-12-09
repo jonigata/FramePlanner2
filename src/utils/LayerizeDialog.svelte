@@ -9,8 +9,8 @@
 
   // layerLabel: スライダーの見出し（レイヤー数の意味がモデルごとに違う）
   const MODEL_OPTIONS: { value: LayerizeModel, name: string, minLayers: number, maxLayers: number, defaultLayers: number, layerLabel: string }[] = [
-    { value: 'seedream/v5.5', name: 'Seedream v5.5', minLayers: 1, maxLayers: 15, defaultLayers: 6, layerLabel: 'dialogs.layerize.maxLayers' },
     { value: 'nano-banana-3', name: 'Nano Banana 3', minLayers: 2, maxLayers: 5, defaultLayers: 3, layerLabel: 'dialogs.layerize.foregroundLayers' },
+    { value: 'seedream/v5.5', name: 'Seedream v5.5', minLayers: 1, maxLayers: 15, defaultLayers: 6, layerLabel: 'dialogs.layerize.maxLayers' },
     { value: 'qwen-image-layered', name: 'Qwen Image Layered', minLayers: 1, maxLayers: 4, defaultLayers: 2, layerLabel: 'dialogs.layerize.numLayers' },
   ];
 
