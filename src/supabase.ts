@@ -14,7 +14,7 @@ import {
   type InPaintRequest, InPaintRequestSchema, InPaintResponseSchema,
   type TextMaskRequest, TextMaskRequestSchema, TextMaskResponseSchema,
   type TextEraserRequest, TextEraserRequestSchema, TextEraserResponseSchema,
-  type LayerizeRequest, LayerizeRequestSchema, LayerizeResponseSchema,
+  type LayerizeRequest, LayerizeRequestSchema, LayerizeResponseSchema, type LayerInfo,
 } from "./utils/edgeFunctions/types/imagingTypes.d";
 import { EraseFileResponseSchema, GetDownloadUrlResponseSchema, GetUploadUrlResponseSchema } from "$protocolTypes/cloudFileTypes.d";
 import { type ListMaterialsRequest, ListMaterialsRequestSchema, ListMaterialsResponseSchema, type RecordMaterialRequest, RecordMaterialRequestSchema, RecordMaterialResponseSchema } from "$protocolTypes/materialTypes.d";
@@ -279,6 +279,9 @@ export async function pollMediaStatus(mediaReference: { mediaType: 'image' | 'vi
       }
     });
 
+  // layerize(seedream) のレイヤー位置情報。COMPLETED 時に受け取る
+  let layers: LayerInfo[] | undefined;
+
   async function* doIt() {
     console.log("doit");
     let urls: string[] | undefined;
@@ -314,6 +317,7 @@ export async function pollMediaStatus(mediaReference: { mediaType: 'image' | 'vi
         break;
       case "COMPLETED":
         urls = status.result;
+        layers = status.layers;
         console.log("[DEBUG pollMediaStatus] COMPLETED, urls:", urls);
         break;
       default:
@@ -389,7 +393,7 @@ export async function pollMediaStatus(mediaReference: { mediaType: 'image' | 'vi
     }));
 
   console.log(`[DIAG pollMedia] fetch完了 ${(performance.now() - fetchStart).toFixed(0)}ms, ${mediaResources.length}件`);
-  return { urls, mediaResources };
+  return { urls, mediaResources, layers };
 }
 
 export async function recognizeImage(req: VisionRequest) {

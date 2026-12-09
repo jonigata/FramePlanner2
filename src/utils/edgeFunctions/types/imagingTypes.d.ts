@@ -56,6 +56,7 @@ export const ImagingModelSchema = z.enum([
   "nano-banana-pro",
   "nano-banana-2",
   "nano-banana-2.1",
+  "nano-banana-3",
   "nano-banana-lite",
   "chrono-edit",
   "seedream/v4",
@@ -278,9 +279,22 @@ export const TextEraserResponseSchema = z.object({
 });
 export type TextEraserResponse = z.infer<typeof TextEraserResponseSchema>;
 
+// レイヤー化モデル
+// - qwen-image-layered: 全面サイズのRGBAレイヤーを numLayers 枚返す
+// - seedream/v5.5: ベース画像(背景)＋要素ごとに切り抜かれたレイヤーを返す（位置は bbox で返る）
+// - nano-banana-3: 補完済み背景＋透過前景の全面サイズレイヤーを返す（layer-decomposition）
+export const LayerizeModelSchema = z.enum([
+  "qwen-image-layered",
+  "seedream/v5.5",
+  "nano-banana-3",
+]);
+export type LayerizeModel = z.infer<typeof LayerizeModelSchema>;
+
 export const LayerizeRequestSchema = z.object({
   dataUrl: z.string(),
-  numLayers: z.number().min(1).max(4),
+  // qwen: 出力レイヤー数(1〜4) / seedream: 分離するレイヤー数の上限(ベース画像を除く, 1〜15) / nano-banana-3: 前景レイヤー数(背景を除く, 2〜5)
+  numLayers: z.number().min(1).max(15),
+  model: LayerizeModelSchema.optional(), // 省略時は qwen-image-layered（旧クライアント互換）
 });
 export type LayerizeRequest = z.infer<typeof LayerizeRequestSchema>;
 
@@ -297,9 +311,19 @@ export const ImagingStatusRequestSchema = z.object({
 });
 export type ImagingStatusRequest = z.infer<typeof ImagingStatusRequestSchema>;
 
+// レイヤー化結果のレイヤー情報（seedream layerize 用）
+// bbox: ベース画像座標系での [left, top, right, bottom]。null はベース画像（全面）
+export const LayerInfoSchema = z.object({
+  url: z.string(),
+  bbox: z.array(z.number()).length(4).nullable(),
+  name: z.string().nullable(),
+});
+export type LayerInfo = z.infer<typeof LayerInfoSchema>;
+
 export const ImagingStatusResponseSchema = z.object({
   status: z.string(),
   result: z.array(z.string()).optional(),
+  layers: z.array(LayerInfoSchema).optional(),
 });
 export type ImagingStatusResponse = z.infer<typeof ImagingStatusResponseSchema>;
 

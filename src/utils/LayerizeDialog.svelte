@@ -3,6 +3,16 @@
   import { RangeSlider } from '@skeletonlabs/skeleton';
   import { onMount } from 'svelte';
   import { _ } from 'svelte-i18n';
+  import type { LayerizeModel } from './edgeFunctions/types/imagingTypes.d';
+  import { calculateLayerizeCost } from './edgeFunctions/calculateCost';
+  import FeathralCost from './FeathralCost.svelte';
+
+  // layerLabel: スライダーの見出し（レイヤー数の意味がモデルごとに違う）
+  const MODEL_OPTIONS: { value: LayerizeModel, name: string, minLayers: number, maxLayers: number, defaultLayers: number, layerLabel: string }[] = [
+    { value: 'seedream/v5.5', name: 'Seedream v5.5', minLayers: 1, maxLayers: 15, defaultLayers: 6, layerLabel: 'dialogs.layerize.maxLayers' },
+    { value: 'nano-banana-3', name: 'Nano Banana 3', minLayers: 2, maxLayers: 5, defaultLayers: 3, layerLabel: 'dialogs.layerize.foregroundLayers' },
+    { value: 'qwen-image-layered', name: 'Qwen Image Layered', minLayers: 1, maxLayers: 4, defaultLayers: 2, layerLabel: 'dialogs.layerize.numLayers' },
+  ];
 
   let title: string;
   let imageSource: HTMLCanvasElement;
@@ -11,7 +21,17 @@
   const CANVAS_HEIGHT = 400;
 
   let canvasElement: HTMLCanvasElement;
-  let numLayers = 2;
+  let model: LayerizeModel = MODEL_OPTIONS[0].value;
+  let numLayers = MODEL_OPTIONS[0].defaultLayers;
+
+  $: option = MODEL_OPTIONS.find(o => o.value === model)!;
+  // モデル切り替え時にレイヤー数を既定値に戻す
+  let prevModel = model;
+  $: if (model !== prevModel) {
+    prevModel = model;
+    numLayers = option.defaultLayers;
+  }
+  $: cost = imageSource ? calculateLayerizeCost(model, numLayers, { width: imageSource.width, height: imageSource.height }) : 0;
 
   onMount(async () => {
     const args = $modalStore[0]?.meta;
@@ -66,6 +86,7 @@
     $modalStore[0].response?.({
       image: imageSource,
       numLayers: numLayers,
+      model,
     });
 
     modalStore.close();
@@ -88,12 +109,25 @@
       </div>
       <div class="settings-container">
         <div class="setting-section">
-          <h3>{$_('dialogs.layerize.numLayers')}</h3>
+          <h3>{$_('dialogs.layerize.model')}</h3>
+          <select class="select" bind:value={model}>
+            {#each MODEL_OPTIONS as o}
+              <option value={o.value}>{o.name}</option>
+            {/each}
+          </select>
+        </div>
+        <div class="setting-section">
+          <h3>{$_(option.layerLabel)}</h3>
           <div class="slider-container">
-            <RangeSlider name="numLayers" bind:value={numLayers} min={1} max={4} step={1} ticked />
+            {#key model}
+              <RangeSlider name="numLayers" bind:value={numLayers} min={option.minLayers} max={option.maxLayers} step={1} ticked={option.maxLayers - option.minLayers <= 4} />
+            {/key}
             <div class="slider-value">{numLayers}</div>
           </div>
         </div>
+        {#if model === 'seedream/v5.5'}
+          <div class="cost-note">{$_('dialogs.layerize.costUpperBound')}</div>
+        {/if}
         <div class="warning-note">
           {$_('dialogs.layerize.resolutionWarning')}
         </div>
@@ -104,7 +138,9 @@
     <div class="footer-content">
       <div class="flex gap-2 justify-end">
         <button class="btn variant-ghost-surface" on:click={onCancel}>{$_('dialogs.cancel')}</button>
-        <button class="btn variant-filled-primary" on:click={onSubmit}>{$_('dialogs.execute')}</button>
+        <button class="btn variant-filled-primary flex flex-row gap-2" on:click={onSubmit}>
+          <span>{$_('dialogs.execute')}</span><FeathralCost cost={cost}/>
+        </button>
       </div>
     </div>
   </footer>
@@ -137,6 +173,16 @@
   .settings-container {
     padding: 16px;
     border-top: 1px solid rgb(var(--color-surface-300));
+  }
+
+  .setting-section + .setting-section {
+    margin-top: 16px;
+  }
+
+  .cost-note {
+    margin-top: 12px;
+    font-size: 12px;
+    color: rgb(var(--color-surface-600));
   }
 
   .setting-section h3 {

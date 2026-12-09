@@ -474,7 +474,7 @@
           <button class="transformix-item" use:toolTip={$_('frame.actions.textlift')} on:click={onTextLift}>
             <img draggable={false} src={textLiftIcon} alt={$_('frame.actions.textlift')}/>
           </button>
-          <button class="transformix-item" use:toolTip={`${$_('frame.actions.layerize')}[8]`} on:click={onLayerize}>
+          <button class="transformix-item" use:toolTip={`${$_('frame.actions.layerize')}`} on:click={onLayerize}>
             <img draggable={false} src={layerizeIcon} alt={$_('frame.actions.layerize')}/>
           </button>
           <button class="transformix-item" use:toolTip={$_('frame.actions.mangaLayerize')} on:click={onMangaLayerize}>

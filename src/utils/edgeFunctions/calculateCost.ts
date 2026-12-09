@@ -1,7 +1,7 @@
 // このモジュールはFramePlanner側で定義してコピーしているので、
 // FramePlannerSupabaseで変更してはだめ
 
-import type { ImagingModel, ImageToVideoModel, ImageToVideoResolution, ImageToVideoRequest, Padding, TextToImageRequest } from "$protocolTypes/imagingTypes.d"; // @deno-ts
+import type { ImagingModel, ImageToVideoModel, ImageToVideoResolution, ImageToVideoRequest, Padding, TextToImageRequest, LayerizeModel } from "$protocolTypes/imagingTypes.d"; // @deno-ts
 
 /**
  * 画像サイズからメガピクセル単位でのコストを計算する
@@ -83,6 +83,7 @@ const COST_SPEC: Record<ImagingModel, CostSpec> = {
     "nano-banana-pro": { kind: 'perResolution', tiers: { "0.5K": 22, "1K": 22, "2K": 22, "4K": 45 } },
     "nano-banana-2": { kind: 'perResolution', tiers: { "0.5K": 8, "1K": 11, "2K": 16, "4K": 22 } },
     "nano-banana-2.1": { kind: 'perResolution', tiers: { "0.5K": 12, "1K": 12, "2K": 18, "4K": 24 } }, // $0.08@1K, 2K=1.5x, 4K=2x, 0.5K非対応→1K
+    "nano-banana-3": { kind: 'perResolution', tiers: { "0.5K": 12, "1K": 12, "2K": 18, "4K": 24 } }, // 2.1と同一トークン単価, 0.5K非対応→1K
     "chrono-edit": { kind: 'fixed', value: 3 },
     "seedream/v4": { kind: 'fixed', value: 5 },
     "seedream/v4.5": { kind: 'fixed', value: 6 },
@@ -261,3 +262,35 @@ export function calculateSeedanceCost(baseCost: number, duration: number, pixels
     return Math.ceil(doller * 100 * 1.5); // 通常1.6倍にしているが、ピクセル数が微妙に少ないようなので1.5倍に調整
 }
   
+
+// seedream layerize: 出力1枚(ベース画像＋各レイヤー)あたり $0.03 @≤2,610,000px, $0.0405 @それ以上 + 入力画像 $0.012
+// 出力解像度(auto)は入力画像に追従するので、入力画像の画素数で段階を決める
+const SEEDREAM_LAYERIZE_TIERS = [{ maxPixels: 2610000, value: 5 }, { maxPixels: Infinity, value: 6 }];
+const SEEDREAM_LAYERIZE_INPUT_COST = 2;
+
+// nano-banana-3 layer-decomposition: 解像度は入力画像サイズから決める（0.5K 非対応 → 1K）
+// 実測: 1K・3枚・thinking high で約 $0.24 → 1枚 $0.08 → 1.5倍で 12（nano-banana-2.1 の 1K と同じ）
+// 2K/4K は未実測。nano-banana-2.1 と同じ倍率(2K=1.5x, 4K=2x)と推定
+const NANO_BANANA_3_LAYERIZE_TIERS: Record<NanoBananaResolution, number> = { "0.5K": 12, "1K": 12, "2K": 18, "4K": 24 };
+
+/**
+ * レイヤー化のコスト
+ * @param model レイヤー化モデル
+ * @param numLayers qwen: 出力レイヤー数 / seedream: 分離レイヤー数の上限(ベース画像を除く) / nano-banana-3: 前景レイヤー数(背景を除く)
+ * @param inputSize 入力画像サイズ
+ */
+export function calculateLayerizeCost(model: LayerizeModel, numLayers: number, inputSize: ImageSize): number {
+    switch (model) {
+        case 'qwen-image-layered':
+            return 8;
+        case 'nano-banana-3':
+            // トークン課金。出力レイヤー(背景＋前景)1枚あたりで計算
+            return NANO_BANANA_3_LAYERIZE_TIERS[getResolutionFromSize(inputSize)] * (numLayers + 1);
+        case 'seedream/v5.5': {
+            // 実際の出力枚数は上限以下になりうるが、前払いのため上限で計算する
+            const px = inputSize.width * inputSize.height;
+            const tier = SEEDREAM_LAYERIZE_TIERS.find(t => px <= t.maxPixels)!;
+            return SEEDREAM_LAYERIZE_INPUT_COST + tier.value * (numLayers + 1);
+        }
+    }
+}

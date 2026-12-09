@@ -598,6 +598,10 @@
     },
     "layerize": {
       "numLayers": "レイヤー数",
+      "model": "モデル",
+      "maxLayers": "最大レイヤー数（背景を除く）",
+      "foregroundLayers": "レイヤー数（背景を除く）",
+      "costUpperBound": "最大レイヤー数分を消費します（実際に分離されたレイヤーが少なくても同じです）",
       "resolutionWarning": "レイヤー化では解像度が低下することがあります"
     },
     "angleEdit": {

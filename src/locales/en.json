@@ -596,6 +596,10 @@
     },
     "layerize": {
       "numLayers": "Number of Layers",
+      "model": "Model",
+      "maxLayers": "Max layers (excluding background)",
+      "foregroundLayers": "Layers (excluding background)",
+      "costUpperBound": "Charged for the max number of layers, even if fewer layers are separated",
       "resolutionWarning": "Layerization may reduce image resolution"
     },
     "angleEdit": {
